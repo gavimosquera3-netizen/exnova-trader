@@ -720,11 +720,15 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
                 diagnosis=diagnosis if isinstance(diagnosis, dict) else None,
             )
 
-            # Actualizar memoria de zona
+            # Actualizar memoria de zona — con causa de fallo para que la zona aprenda
             if zone_obj:
                 reacted = (result == "WIN" and direction == "CALL" and zone_obj.zone_type == "support") or \
                           (result == "WIN" and direction == "PUT" and zone_obj.zone_type == "resistance")
-                memory.add_or_update_zone(asset, zone_obj.level, zone_obj.zone_type, reacted)
+                primary_cause = diagnosis.get("primary_cause", "") if isinstance(diagnosis, dict) else ""
+                memory.add_or_update_zone(
+                    asset, zone_obj.level, zone_obj.zone_type, reacted,
+                    failure_cause=primary_cause if result != "WIN" else ""
+                )
                 memory.save()
 
             # Log de aprendizaje con causa específica

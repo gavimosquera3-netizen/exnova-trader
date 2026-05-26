@@ -151,7 +151,63 @@ class TradeEvaluator:
         diag["secondary_causes"] = [c for c in causes if c != primary]
         diag["what_failed"]      = failed or ["Condiciones no cumplidas"]
         diag["lessons"]          = lessons or ["Revisar setup completo antes de la siguiente operación"]
+
+        # ── Buscar DÓNDE debería haber entrado (real entry finder) ───────────
+        if df_after is not None and len(df_after) >= 2 and entry_px > 0:
+            ideal = self._find_real_entry(df_after, entry_px, direction, primary)
+            if ideal:
+                diag["ideal_entry"] = ideal
+                diag["lessons"].append(
+                    f"Entrada ideal: vela +{ideal['candle_offset']} min "
+                    f"con mecha={ideal['wick_pct']:.0%} — "
+                    f"{'habría ganado' if ideal['would_win'] else 'zona rompió igualmente'}"
+                )
+
         return diag
+
+    def _find_real_entry(self, df_after: pd.DataFrame, entry_px: float,
+                          direction: str, cause: str) -> Optional[dict]:
+        """
+        Analiza las velas posteriores al trade para identificar DÓNDE
+        se habría formado una entrada válida (con mecha de rechazo real).
+        Retorna el offset de vela, porcentaje de mecha, y si habría ganado.
+        """
+        try:
+            for i, (_, row) in enumerate(df_after.head(8).iterrows()):
+                o = float(row.get("open", 0))
+                c = float(row.get("close", 0))
+                h = float(row.get("high", 0))
+                l = float(row.get("low", 0))
+                rng = h - l
+                if rng <= 0:
+                    continue
+
+                if direction == "CALL":
+                    wick = (min(o, c) - l) / rng
+                else:
+                    wick = (h - max(o, c)) / rng
+
+                if wick >= 0.28:
+                    # Esta vela muestra rechazo — ¿habría sido una entrada ganadora?
+                    entry_here = c
+                    would_win = False
+                    remaining = df_after.iloc[i+1:i+4]
+                    for _, future in remaining.iterrows():
+                        if direction == "CALL" and float(future.get("high", 0)) > entry_here * 1.0003:
+                            would_win = True; break
+                        if direction == "PUT" and float(future.get("low", 9999)) < entry_here * 0.9997:
+                            would_win = True; break
+
+                    return {
+                        "candle_offset": i + 1,
+                        "wick_pct": wick,
+                        "entry_price": round(entry_here, 6),
+                        "would_win": would_win,
+                        "note": f"Vela M1+{i+1} mostró mecha={wick:.0%} — {'ganadora' if would_win else 'zona rompió'}",
+                    }
+        except Exception:
+            pass
+        return None
 
     def _detect_premature_entry(self, df_after: pd.DataFrame,
                                   entry_price: float, direction: str,

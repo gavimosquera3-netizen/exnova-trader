@@ -1,20 +1,22 @@
 {
   "version": "4.0",
-  "updated": 1779801970.1888053,
+  "updated": 1779802275.7406642,
   "zones": {
     "EURUSD-OTC": [
       {
         "level": 1.158395,
         "asset": "EURUSD-OTC",
         "zone_type": "support",
-        "touches": 110,
-        "holds": 99,
+        "touches": 111,
+        "holds": 100,
         "breaks": 4,
-        "strength": 0.9649999999953089,
-        "last_touch_ts": 1779801963.4883873,
+        "strength": 0.9653153153095204,
+        "last_touch_ts": 1779802269.1602676,
         "first_seen_ts": 1778632170.7599566,
-        "avg_reaction_pips": 30.762402746424378,
-        "notes": []
+        "avg_reaction_pips": 30.71307617566807,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.172895,
@@ -27,7 +29,9 @@
         "last_touch_ts": 1779045449.3205576,
         "first_seen_ts": 1778632170.7599776,
         "avg_reaction_pips": 53.43730424636592,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.180025,
@@ -40,33 +44,39 @@
         "last_touch_ts": 1779045449.3205707,
         "first_seen_ts": 1778632170.759988,
         "avg_reaction_pips": 18.36707557781437,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.163665,
         "asset": "EURUSD-OTC",
         "zone_type": "support",
-        "touches": 158,
-        "holds": 128,
+        "touches": 160,
+        "holds": 130,
         "breaks": 1,
-        "strength": 0.9335443037949849,
-        "last_touch_ts": 1779801963.4884548,
+        "strength": 0.9343749999958608,
+        "last_touch_ts": 1779802269.1604025,
         "first_seen_ts": 1778632170.7600071,
-        "avg_reaction_pips": 29.50300977709861,
-        "notes": []
+        "avg_reaction_pips": 29.329395197748806,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.166945,
         "asset": "EURUSD-OTC",
         "zone_type": "support",
-        "touches": 196,
-        "holds": 149,
+        "touches": 197,
+        "holds": 150,
         "breaks": 0,
-        "strength": 0.9160714285675653,
-        "last_touch_ts": 1779801963.4883828,
+        "strength": 0.9164974619234151,
+        "last_touch_ts": 1779802269.160261,
         "first_seen_ts": 1778632170.760017,
-        "avg_reaction_pips": 130.76420641535293,
-        "notes": []
+        "avg_reaction_pips": 130.72275044472346,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.187145,
@@ -79,7 +89,9 @@
         "last_touch_ts": 1778637371.2498963,
         "first_seen_ts": 1778632170.7600353,
         "avg_reaction_pips": 115.30640359255568,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.1601400000000002,
@@ -92,7 +104,9 @@
         "last_touch_ts": 1778640106.235987,
         "first_seen_ts": 1778637675.5513504,
         "avg_reaction_pips": 18.20922597615412,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.169165,
@@ -105,20 +119,24 @@
         "last_touch_ts": 1779045449.320561,
         "first_seen_ts": 1779042262.3738995,
         "avg_reaction_pips": 64.39494049677614,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.156525,
         "asset": "EURUSD-OTC",
         "zone_type": "support",
-        "touches": 48,
-        "holds": 48,
+        "touches": 49,
+        "holds": 49,
         "breaks": 0,
-        "strength": 0.9999999999881343,
-        "last_touch_ts": 1779801963.488362,
+        "strength": 0.9999999999870304,
+        "last_touch_ts": 1779802269.1602328,
         "first_seen_ts": 1779042262.3739152,
-        "avg_reaction_pips": 81.33457031874464,
-        "notes": []
+        "avg_reaction_pips": 81.3121600688896,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.176685,
@@ -131,7 +149,9 @@
         "last_touch_ts": 1779042578.6168234,
         "first_seen_ts": 1779042262.3783693,
         "avg_reaction_pips": 25.287232940258384,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.182565,
@@ -144,85 +164,99 @@
         "last_touch_ts": 1779045449.3205662,
         "first_seen_ts": 1779042262.3783848,
         "avg_reaction_pips": 63.880516333647556,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.131965,
         "asset": "EURUSD-OTC",
         "zone_type": "support",
-        "touches": 57,
-        "holds": 30,
+        "touches": 58,
+        "holds": 31,
         "breaks": 0,
-        "strength": 0.8342105263108224,
-        "last_touch_ts": 1779801963.4883764,
+        "strength": 0.837068965508411,
+        "last_touch_ts": 1779802269.16025,
         "first_seen_ts": 1779799446.1716752,
-        "avg_reaction_pips": 301.8125825348506,
-        "notes": []
+        "avg_reaction_pips": 301.81489356326665,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.145745,
         "asset": "EURUSD-OTC",
         "zone_type": "support",
-        "touches": 43,
-        "holds": 42,
+        "touches": 45,
+        "holds": 44,
         "breaks": 0,
-        "strength": 0.991860465111588,
-        "last_touch_ts": 1779801963.488428,
+        "strength": 0.992222222213668,
+        "last_touch_ts": 1779802269.1603556,
         "first_seen_ts": 1779799446.1716914,
-        "avg_reaction_pips": 57.18989478350728,
-        "notes": []
+        "avg_reaction_pips": 57.189893157589694,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.141625,
         "asset": "EURUSD-OTC",
         "zone_type": "resistance",
-        "touches": 73,
-        "holds": 40,
+        "touches": 75,
+        "holds": 42,
         "breaks": 0,
-        "strength": 0.841780821913945,
-        "last_touch_ts": 1779801963.4884427,
+        "strength": 0.8459999999933773,
+        "last_touch_ts": 1779802269.1603818,
         "first_seen_ts": 1779799446.1717212,
-        "avg_reaction_pips": 35.98713606535108,
-        "notes": []
+        "avg_reaction_pips": 35.987106477914224,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.151955,
         "asset": "EURUSD-OTC",
         "zone_type": "resistance",
-        "touches": 26,
-        "holds": 26,
+        "touches": 27,
+        "holds": 27,
         "breaks": 0,
-        "strength": 0.9999999999942051,
-        "last_touch_ts": 1779801963.4883964,
+        "strength": 0.9999999999900658,
+        "last_touch_ts": 1779802269.1602793,
         "first_seen_ts": 1779799446.1717315,
-        "avg_reaction_pips": 44.32460852092354,
-        "notes": []
+        "avg_reaction_pips": 45.0530714682841,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.1360350000000001,
         "asset": "EURUSD-OTC",
         "zone_type": "support",
-        "touches": 67,
-        "holds": 53,
+        "touches": 68,
+        "holds": 54,
         "breaks": 0,
-        "strength": 0.926865671636824,
-        "last_touch_ts": 1779801963.4884355,
+        "strength": 0.9279411764617579,
+        "last_touch_ts": 1779802269.1603694,
         "first_seen_ts": 1779799446.1717398,
         "avg_reaction_pips": 30.113336227817342,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.138545,
         "asset": "EURUSD-OTC",
         "zone_type": "resistance",
-        "touches": 62,
-        "holds": 54,
+        "touches": 63,
+        "holds": 55,
         "breaks": 0,
-        "strength": 0.9548387096727282,
-        "last_touch_ts": 1779801963.4884493,
+        "strength": 0.955555555547829,
+        "last_touch_ts": 1779802269.1603935,
         "first_seen_ts": 1779799446.1717594,
-        "avg_reaction_pips": 23.239042507914636,
-        "notes": []
+        "avg_reaction_pips": 23.050841459806005,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       }
     ],
     "GBPUSD-OTC": [
@@ -237,7 +271,9 @@
         "last_touch_ts": 1778647804.6248062,
         "first_seen_ts": 1778632177.5048501,
         "avg_reaction_pips": 60.93088565287111,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.343405,
@@ -250,7 +286,9 @@
         "last_touch_ts": 1778646499.4172864,
         "first_seen_ts": 1778632177.5048683,
         "avg_reaction_pips": 28.40729378396734,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.3373383333333333,
@@ -263,33 +301,39 @@
         "last_touch_ts": 1778647804.6248453,
         "first_seen_ts": 1778632177.5048745,
         "avg_reaction_pips": 24.067191443291037,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.350545,
         "asset": "GBPUSD-OTC",
         "zone_type": "support",
-        "touches": 95,
-        "holds": 91,
+        "touches": 97,
+        "holds": 93,
         "breaks": 0,
-        "strength": 0.9852631578922533,
-        "last_touch_ts": 1779801970.1887977,
+        "strength": 0.9855670103067948,
+        "last_touch_ts": 1779802275.7406576,
         "first_seen_ts": 1778632177.504879,
-        "avg_reaction_pips": 23.23148969881554,
-        "notes": []
+        "avg_reaction_pips": 23.23095890506447,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.362735,
         "asset": "GBPUSD-OTC",
         "zone_type": "resistance",
-        "touches": 80,
-        "holds": 79,
+        "touches": 81,
+        "holds": 80,
         "breaks": 1,
-        "strength": 0.9956249999969646,
-        "last_touch_ts": 1779801970.1887836,
+        "strength": 0.9956790123429196,
+        "last_touch_ts": 1779802275.740644,
         "first_seen_ts": 1778632177.5048833,
-        "avg_reaction_pips": 22.7344923539062,
-        "notes": []
+        "avg_reaction_pips": 22.651327865012163,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.341375,
@@ -302,33 +346,39 @@
         "last_touch_ts": 1778647804.624827,
         "first_seen_ts": 1778637654.032671,
         "avg_reaction_pips": 25.144275935088835,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.347605,
         "asset": "GBPUSD-OTC",
         "zone_type": "resistance",
-        "touches": 77,
-        "holds": 35,
+        "touches": 78,
+        "holds": 36,
         "breaks": 0,
-        "strength": 0.8090909090881496,
-        "last_touch_ts": 1779801970.1887794,
+        "strength": 0.8115384615354262,
+        "last_touch_ts": 1779802275.74064,
         "first_seen_ts": 1778646825.308806,
-        "avg_reaction_pips": 85.98085875725197,
-        "notes": []
+        "avg_reaction_pips": 86.06302783888144,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.367055,
         "asset": "GBPUSD-OTC",
         "zone_type": "support",
-        "touches": 40,
-        "holds": 36,
+        "touches": 41,
+        "holds": 37,
         "breaks": 0,
-        "strength": 0.9649999999919976,
-        "last_touch_ts": 1779801970.1887634,
+        "strength": 0.9658536585294107,
+        "last_touch_ts": 1779802275.7406247,
         "first_seen_ts": 1779042269.0345736,
-        "avg_reaction_pips": 43.92826617023737,
-        "notes": []
+        "avg_reaction_pips": 43.90518020707729,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.3742,
@@ -341,7 +391,9 @@
         "last_touch_ts": 1779045456.0056524,
         "first_seen_ts": 1779042269.034585,
         "avg_reaction_pips": 33.88404138087749,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.38122,
@@ -354,7 +406,9 @@
         "last_touch_ts": 1779045456.0056422,
         "first_seen_ts": 1779042269.0345914,
         "avg_reaction_pips": 23.80061483637313,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.385215,
@@ -367,20 +421,24 @@
         "last_touch_ts": 1779042585.4015675,
         "first_seen_ts": 1779042269.034598,
         "avg_reaction_pips": 20.141277707792966,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.357225,
         "asset": "GBPUSD-OTC",
         "zone_type": "support",
-        "touches": 79,
-        "holds": 40,
+        "touches": 80,
+        "holds": 41,
         "breaks": 0,
-        "strength": 0.8272151898695544,
-        "last_touch_ts": 1779801970.188789,
+        "strength": 0.8293749999964127,
+        "last_touch_ts": 1779802275.7406492,
         "first_seen_ts": 1779042269.034619,
-        "avg_reaction_pips": 26.994704632252375,
-        "notes": []
+        "avg_reaction_pips": 27.055478135652926,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.377775,
@@ -393,7 +451,9 @@
         "last_touch_ts": 1779045456.0056615,
         "first_seen_ts": 1779042269.0346444,
         "avg_reaction_pips": 16.638464172534103,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.388395,
@@ -406,20 +466,24 @@
         "last_touch_ts": 1779045456.0056314,
         "first_seen_ts": 1779042901.7212007,
         "avg_reaction_pips": 35.181238827027585,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 1.360125,
         "asset": "GBPUSD-OTC",
         "zone_type": "resistance",
-        "touches": 78,
-        "holds": 40,
+        "touches": 79,
+        "holds": 41,
         "breaks": 0,
-        "strength": 0.8294871794824884,
-        "last_touch_ts": 1779801970.1887736,
+        "strength": 0.831645569615838,
+        "last_touch_ts": 1779802275.7406342,
         "first_seen_ts": 1779799452.728893,
-        "avg_reaction_pips": 53.039913117320054,
-        "notes": []
+        "avg_reaction_pips": 53.04664413308706,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       }
     ],
     "AUDUSD-OTC": [
@@ -434,7 +498,9 @@
         "last_touch_ts": 1778647784.1829429,
         "first_seen_ts": 1778632184.1863825,
         "avg_reaction_pips": 81.96462738051972,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.710425,
@@ -447,20 +513,24 @@
         "last_touch_ts": 1779045462.7922714,
         "first_seen_ts": 1778632184.1863947,
         "avg_reaction_pips": 48.703157614313085,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.713875,
         "asset": "AUDUSD-OTC",
         "zone_type": "resistance",
-        "touches": 195,
-        "holds": 160,
+        "touches": 197,
+        "holds": 162,
         "breaks": 0,
-        "strength": 0.9371794871770036,
-        "last_touch_ts": 1779801868.2888486,
+        "strength": 0.9378172588810411,
+        "last_touch_ts": 1779801976.971251,
         "first_seen_ts": 1778632184.1863997,
-        "avg_reaction_pips": 36.67565746724003,
-        "notes": []
+        "avg_reaction_pips": 36.675650958939954,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.723885,
@@ -473,20 +543,24 @@
         "last_touch_ts": 1778647784.1829631,
         "first_seen_ts": 1778632184.1864038,
         "avg_reaction_pips": 93.13769194900524,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.717585,
         "asset": "AUDUSD-OTC",
         "zone_type": "support",
-        "touches": 124,
-        "holds": 85,
+        "touches": 125,
+        "holds": 86,
         "breaks": 0,
-        "strength": 0.8899193548320868,
-        "last_touch_ts": 1779801868.288832,
+        "strength": 0.8907999999917215,
+        "last_touch_ts": 1779801976.9712331,
         "first_seen_ts": 1778632184.186408,
-        "avg_reaction_pips": 58.53196543781633,
-        "notes": []
+        "avg_reaction_pips": 58.54710004879026,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.719995,
@@ -499,20 +573,24 @@
         "last_touch_ts": 1779045462.7922912,
         "first_seen_ts": 1778632184.1864126,
         "avg_reaction_pips": 114.98884294455615,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.708985,
         "asset": "AUDUSD-OTC",
         "zone_type": "support",
-        "touches": 94,
-        "holds": 66,
+        "touches": 95,
+        "holds": 67,
         "breaks": 0,
-        "strength": 0.8841621154147351,
-        "last_touch_ts": 1779801868.2888525,
+        "strength": 0.8825461206871135,
+        "last_touch_ts": 1779801976.9712548,
         "first_seen_ts": 1778635831.22026,
-        "avg_reaction_pips": 18.45565794222756,
-        "notes": []
+        "avg_reaction_pips": 18.093868723598803,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.721755,
@@ -525,33 +603,39 @@
         "last_touch_ts": 1778647784.182999,
         "first_seen_ts": 1778639183.502748,
         "avg_reaction_pips": 19.546346802303287,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.711745,
         "asset": "AUDUSD-OTC",
         "zone_type": "resistance",
-        "touches": 71,
-        "holds": 29,
+        "touches": 72,
+        "holds": 30,
         "breaks": 0,
-        "strength": 0.7929577464755618,
-        "last_touch_ts": 1779801868.2888446,
+        "strength": 0.795833333329746,
+        "last_touch_ts": 1779801976.9712465,
         "first_seen_ts": 1779799459.307955,
         "avg_reaction_pips": 26.612307034946838,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.705005,
         "asset": "AUDUSD-OTC",
         "zone_type": "support",
-        "touches": 38,
-        "holds": 30,
+        "touches": 39,
+        "holds": 31,
         "breaks": 0,
-        "strength": 0.8410729463334026,
-        "last_touch_ts": 1779801868.2888575,
+        "strength": 0.8432158494902534,
+        "last_touch_ts": 1779801976.9712653,
         "first_seen_ts": 1779799459.3079715,
-        "avg_reaction_pips": 8.63428758173732,
-        "notes": []
+        "avg_reaction_pips": 8.668096171791557,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.715385,
@@ -564,20 +648,24 @@
         "last_touch_ts": 1779800230.3264062,
         "first_seen_ts": 1779799459.307978,
         "avg_reaction_pips": 21.321541702874445,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 0.703315,
         "asset": "AUDUSD-OTC",
         "zone_type": "support",
-        "touches": 13,
-        "holds": 12,
+        "touches": 14,
+        "holds": 13,
         "breaks": 1,
-        "strength": 0.8910783767459705,
-        "last_touch_ts": 1779801868.2888627,
+        "strength": 0.894178467303878,
+        "last_touch_ts": 1779801976.9712598,
         "first_seen_ts": 1779800758.7612417,
-        "avg_reaction_pips": 9.066860489721428,
-        "notes": []
+        "avg_reaction_pips": 9.223795640995366,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       }
     ],
     "EURJPY-OTC": [
@@ -585,14 +673,16 @@
         "level": 185.344535,
         "asset": "EURJPY-OTC",
         "zone_type": "support",
-        "touches": 183,
-        "holds": 145,
+        "touches": 184,
+        "holds": 146,
         "breaks": 2,
-        "strength": 0.9273224043652379,
-        "last_touch_ts": 1779801874.8482442,
+        "strength": 0.927717391298277,
+        "last_touch_ts": 1779801983.5678718,
         "first_seen_ts": 1778632190.8646698,
-        "avg_reaction_pips": 28.829145182696756,
-        "notes": []
+        "avg_reaction_pips": 28.929052850525146,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 186.470605,
@@ -605,7 +695,9 @@
         "last_touch_ts": 1779045469.4720206,
         "first_seen_ts": 1778632190.8646796,
         "avg_reaction_pips": 20.35077937111418,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 186.970895,
@@ -618,20 +710,24 @@
         "last_touch_ts": 1779045469.4720142,
         "first_seen_ts": 1778632190.8646843,
         "avg_reaction_pips": 55.706940887721544,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 184.840145,
         "asset": "EURJPY-OTC",
         "zone_type": "support",
-        "touches": 142,
-        "holds": 89,
+        "touches": 144,
+        "holds": 91,
         "breaks": 0,
-        "strength": 0.8693661971803391,
-        "last_touch_ts": 1779801874.848265,
+        "strength": 0.8711805555530721,
+        "last_touch_ts": 1779801983.5678914,
         "first_seen_ts": 1778632190.8646882,
-        "avg_reaction_pips": 24.866679514663208,
-        "notes": []
+        "avg_reaction_pips": 24.867391896944326,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 185.762525,
@@ -644,33 +740,39 @@
         "last_touch_ts": 1779045469.472006,
         "first_seen_ts": 1778632190.8646958,
         "avg_reaction_pips": 40.21365635916845,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 183.707935,
         "asset": "EURJPY-OTC",
         "zone_type": "support",
-        "touches": 33,
-        "holds": 33,
+        "touches": 34,
+        "holds": 34,
         "breaks": 0,
-        "strength": 0.9999999999969645,
-        "last_touch_ts": 1779801874.848256,
+        "strength": 0.9999999999972404,
+        "last_touch_ts": 1779801983.5678833,
         "first_seen_ts": 1779799465.8955824,
-        "avg_reaction_pips": 51.92781552627696,
-        "notes": []
+        "avg_reaction_pips": 51.943387647220014,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 184.032335,
         "asset": "EURJPY-OTC",
         "zone_type": "support",
-        "touches": 29,
-        "holds": 27,
+        "touches": 30,
+        "holds": 28,
         "breaks": 0,
-        "strength": 0.9758620689622058,
-        "last_touch_ts": 1779801874.8482606,
+        "strength": 0.9766666666636313,
+        "last_touch_ts": 1779801983.5678875,
         "first_seen_ts": 1779799465.895591,
-        "avg_reaction_pips": 44.7835104024984,
-        "notes": []
+        "avg_reaction_pips": 44.78962782387122,
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       },
       {
         "level": 184.473045,
@@ -683,7 +785,9 @@
         "last_touch_ts": 1779800236.8605893,
         "first_seen_ts": 1779799465.8956003,
         "avg_reaction_pips": 29.785094395896976,
-        "notes": []
+        "notes": [],
+        "min_wick_required": 0.2,
+        "no_wick_failures": 0
       }
     ]
   },

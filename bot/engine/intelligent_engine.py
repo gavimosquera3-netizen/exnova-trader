@@ -500,12 +500,39 @@ class IntelligentEngine:
             # Si no hay patrón clásico, continuar — la IA puede encontrar micro-estructura
             # Solo bloqueamos si la IA tampoco ve setup válido
 
-            # ── 6. Validar timing (advistory — no bloqueante) ────────────────
-            # El validator informa pero no bloquea; penaliza el score si falla
+            # ── 6. Validar timing — bloqueo real para entradas sin rechazo ───
+            # El timing validator detecta si la vela cerrada tocó la zona con
+            # mecha de rechazo suficiente. Si no la tiene, se espera — no se entra.
+            # La mecha mínima puede subir por zona si ya falló antes.
+            min_wick = getattr(nearest_zone, "min_wick_required", 0.20)
             timing = self.timing_validator.validate(
                 df_m1, nearest_zone.level, nearest_zone.zone_type,
                 expected_dir if expected_dir != "NEUTRAL" else "CALL"
             )
+            timing_issue = timing.get("issue", "")
+            timing_valid = timing.get("valid", True)
+
+            if not timing_valid:
+                wick_actual = timing.get("rejection_wick_pct", 0.0)
+                if timing_issue == "no_rejection_wick":
+                    # Bloqueo real — esperar mecha de rechazo
+                    # Única excepción: zona muy fuerte (≥0.90) en primer contacto
+                    # Y la IA dice EXCELENTE (ai_score ≥ 80) → bypass con log
+                    # Para saberlo necesitamos la IA; aquí hacemos bloqueo preventivo
+                    # salvo zona first-touch con fuerza extrema
+                    first_touch = nearest_zone.touches <= 2
+                    if nearest_zone.strength < 0.92 or not first_touch:
+                        return self._wait(
+                            f"Sin mecha de rechazo en zona (mecha={wick_actual:.1%} < {min_wick:.0%} mínimo) "
+                            f"— esperando confirmación de reversión",
+                            asset, context=context,
+                            extra={"timing_issue": timing_issue, "wick_pct": wick_actual}
+                        )
+                elif timing_issue == "late_entry":
+                    return self._wait(
+                        f"Movimiento ya iniciado — entrada tardía ({timing.get('reason','')})",
+                        asset, context=context
+                    )
 
             # ── 7. Condiciones para AdaptiveLearner ──────────────────────────
             zone_ctx  = context.get("zone_context", {})
@@ -907,8 +934,8 @@ class IntelligentEngine:
         return ", ".join(k for k, _ in missing[:n]) or "score_bajo"
 
     def _wait(self, reason: str, asset: str,
-               context: Dict = None, zone=None) -> Dict:
-        return {
+               context: Dict = None, zone=None, extra: Dict = None) -> Dict:
+        r = {
             "asset": asset,
             "action": "WAIT",
             "signal": "NEUTRAL",
@@ -919,3 +946,6 @@ class IntelligentEngine:
             "zone": zone.level if zone else None,
             "zone_strength": zone.strength if zone else 0.0,
         }
+        if extra:
+            r.update(extra)
+        return r

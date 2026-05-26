@@ -23,6 +23,9 @@ class Zone:
     first_seen_ts: float = 0.0
     avg_reaction_pips: float = 0.0
     notes: List[str] = field(default_factory=list)
+    # Aprendizaje por zona: qué mecha mínima necesita esta zona específica
+    min_wick_required: float = 0.20   # sube cuando falla por no_rejection_wick
+    no_wick_failures: int = 0         # cuántas veces falló por falta de mecha
 
     @property
     def hold_rate(self) -> float:
@@ -99,8 +102,13 @@ class MarketMemory:
     # ── Gestión de zonas ──────────────────────────────────────────────────────
 
     def add_or_update_zone(self, asset: str, level: float, zone_type: str,
-                            reacted: bool, reaction_pips: float = 0.0):
-        """Registra que el precio tocó un nivel. reacted=True si aguantó (hold), False si rompió."""
+                            reacted: bool, reaction_pips: float = 0.0,
+                            failure_cause: str = ""):
+        """
+        Registra que el precio tocó un nivel.
+        reacted=True si aguantó (hold), False si rompió.
+        failure_cause: si hubo pérdida, la causa (ej 'no_rejection_wick')
+        """
         if asset not in self.zones:
             self.zones[asset] = []
 
@@ -114,6 +122,12 @@ class MarketMemory:
                 existing.breaks += 1
             if reaction_pips > 0:
                 existing.avg_reaction_pips = (existing.avg_reaction_pips * 0.7 + reaction_pips * 0.3)
+            # Aprender: si falló por falta de mecha, subir el mínimo para esta zona
+            if failure_cause == "no_rejection_wick":
+                existing.no_wick_failures += 1
+                existing.min_wick_required = min(
+                    existing.min_wick_required + 0.05, 0.45
+                )
             existing.recalculate_strength()
         else:
             z = Zone(
