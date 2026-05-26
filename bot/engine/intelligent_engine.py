@@ -1,7 +1,12 @@
 """
-Intelligent Engine v4.1 — Motor con timing de entrada preciso
-El error previo: detectaba patrones en velas ABIERTAS (aún formándose).
-Fix: solo opera sobre velas CERRADAS + valida que la vela actual confirme el movimiento.
+Intelligent Engine v5.0 — Estrategia en Cascada H1→M15→M5→M1
+Cambios vs v4.1:
+- Validación cascada completa: H1 define dirección, M15 confirma, M5 impulso, M1 timing
+- Tendencia debe HABER AVANZADO (mínimo 3 períodos) antes de entrar
+- S/R desde períodos 15 y 20 — precio debe estar EN zona
+- Refresh de S/R después de cada entrada
+- Detección de trampas de liquidez
+- Solo una operación por ciclo de análisis
 """
 import time
 import numpy as np
@@ -13,6 +18,7 @@ from brain.zone_detector import ZoneDetector
 from brain.context_analyzer import ContextAnalyzer
 from brain.adaptive_learner import get_adaptive_learner
 from brain.market_ai import MarketAI
+from brain.cascade_trend import CascadeTrendAnalyzer
 
 
 # ─── Diagnóstico de entrada prematura ────────────────────────────────────────
@@ -356,8 +362,25 @@ class IntelligentEngine:
         self.pattern_detector = CandlePatternDetector()
         self.timing_validator = EntryTimingValidator()
         self.market_ai        = MarketAI()
+        self.cascade          = CascadeTrendAnalyzer()
         self._last_zone_scan: Dict[str, float] = {}
         self._zone_scan_interval = 300
+        self._last_cascade_result: Dict[str, object] = {}
+
+    def force_rescan_zones(self, asset: str, market_data):
+        """Fuerza un re-escaneo inmediato de S/R después de una entrada."""
+        try:
+            df_m1  = market_data.get_candles(asset, 60, 200)
+            df_m5  = market_data.get_candles(asset, 300, 120)
+            df_m15 = market_data.get_candles(asset, 900, 60)
+            df_h1  = market_data.get_candles(asset, 3600, 30)
+            if df_m5 is not None and len(df_m5) >= 20:
+                self._rescan_zones(asset, df_m5, df_m15, df_h1)
+            # Resetear tiempo de último escaneo para forzar re-análisis completo
+            self._last_zone_scan[asset] = 0
+            self._last_cascade_result.pop(asset, None)
+        except Exception:
+            pass
 
     def analyze(self, asset: str, market_data, fe=None) -> Optional[Dict]:
         try:
@@ -424,6 +447,57 @@ class IntelligentEngine:
 
             if phase == "dead":
                 return self._wait("Mercado muerto — sin volatilidad", asset, context=context)
+
+            # ── 4b. Validación cascada H1→M15→M5→M1 ─────────────────────────
+            # Esta es la validación central de la estrategia:
+            # Solo entrar cuando la tendencia está confirmada en todos los TF
+            # y el precio ha "avanzado" suficiente para confirmar que no es trampa
+            cascade_result = self.cascade.analyze(
+                df_h1=df_h1 if df_h1 is not None and len(df_h1) >= 10 else None,
+                df_m15=df_m15 if df_m15 is not None and len(df_m15) >= 10 else None,
+                df_m5=df_m5,
+                df_m1=df_m1,
+                current_price=current_price,
+            )
+            self._last_cascade_result[asset] = cascade_result
+
+            # Si la cascada dice NEUTRAL (mercado sin dirección), esperar
+            if cascade_result.direction == "NEUTRAL":
+                return self._wait(
+                    f"Sin dirección en cascada — {cascade_result.wait_reason[:80]}",
+                    asset, context=context
+                )
+
+            # Usar la dirección de la cascada como dirección esperada (más confiable)
+            # Solo si es más específico que el contexto
+            if cascade_result.cascade_aligned and cascade_result.direction != "NEUTRAL":
+                cascade_dir = cascade_result.direction
+                if expected_dir == "NEUTRAL" or expected_dir != cascade_dir:
+                    expected_dir = cascade_dir
+
+            # Si la cascada dice que NO se debe entrar, reportar razón y esperar
+            if not cascade_result.should_enter:
+                return {
+                    "asset": asset,
+                    "action": "WAIT",
+                    "signal": cascade_result.direction,
+                    "score": cascade_result.alignment_score * 100,
+                    "confidence": cascade_result.alignment_score,
+                    "reason": f"Cascada: {cascade_result.wait_reason[:90]}",
+                    "phase": phase,
+                    "zone": nearest_zone.level,
+                    "zone_strength": nearest_zone.strength,
+                    "context": context,
+                    "cascade": {
+                        "h1": cascade_result.h1_trend,
+                        "m15": cascade_result.m15_trend,
+                        "m5": cascade_result.m5_trend,
+                        "m1": cascade_result.m1_trend,
+                        "aligned": cascade_result.cascade_aligned,
+                        "advanced": cascade_result.trend_advanced,
+                        "at_sr": cascade_result.at_valid_sr,
+                    },
+                }
 
             # Si dirección no está clara la IA puede resolverlo — no bloqueamos aquí
 
@@ -575,6 +649,21 @@ class IntelligentEngine:
                     context, pattern, zone=nearest_zone, conditions=conditions
                 )
 
+                cascade_dict = {
+                    "h1": cascade_result.h1_trend,
+                    "m15": cascade_result.m15_trend,
+                    "m5": cascade_result.m5_trend,
+                    "m1": cascade_result.m1_trend,
+                    "aligned": cascade_result.cascade_aligned,
+                    "alignment_score": cascade_result.alignment_score,
+                    "advanced": cascade_result.trend_advanced,
+                    "advancement_bars": cascade_result.advancement_bars,
+                    "at_sr": cascade_result.at_valid_sr,
+                    "sr_level": cascade_result.nearest_sr.price if cascade_result.nearest_sr else None,
+                    "sr_type": cascade_result.nearest_sr.level_type if cascade_result.nearest_sr else None,
+                    "sr_source": cascade_result.nearest_sr.period_source if cascade_result.nearest_sr else None,
+                    "liquidity_risk": cascade_result.liquidity_risk,
+                }
                 return {
                     "asset": asset,
                     "action": "TRADE",
@@ -608,6 +697,7 @@ class IntelligentEngine:
                     "ai_label": ai_label,
                     "ai_narrative": ai_narrative,
                     "ai_evidence_for": ai_verdict.evidence_for if 'ai_verdict' in dir() else [],
+                    "cascade": cascade_dict,
                 }
             else:
                 top_missing = self._top_missing(conditions, self.learner.weights)

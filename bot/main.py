@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 ╔══════════════════════════════════════════════════════════════════════╗
-║       EXNOVA ULTRA-SMART BOT v4.0 — SISTEMA DE APRENDIZAJE          ║
-║  Detecta zonas · Analiza contexto · Aprende de cada operación        ║
+║       EXNOVA ULTRA-SMART BOT v5.0 — CASCADA H1→M15→M5→M1           ║
+║  Cascada de tendencia · Una op por ciclo · Evaluación obligatoria    ║
 ╚══════════════════════════════════════════════════════════════════════╝
 """
 import sys, os, time, signal, json, threading
@@ -28,6 +28,7 @@ from core.advanced_risk_manager import initialize_risk_manager, RiskConfig
 from brain.adaptive_learner import get_adaptive_learner
 from brain.market_memory import get_market_memory
 from brain.trade_evaluator import TradeEvaluator
+from brain.pre_trade_evaluator import PreTradeEvaluator
 from engine.intelligent_engine import IntelligentEngine
 
 console = Console()
@@ -56,6 +57,14 @@ state = {
     "zones_by_asset": {},
     "learning_summary": "Acumulando datos...",
     "last_zone_info": "",
+    # Cascada v5.0
+    "cascade_status": {},          # último resultado cascada por activo
+    "last_trade_result": None,     # "WIN"/"LOSS"/"DRAW" del último trade
+    "last_trade_record": None,     # dict completo del último trade
+    "last_trade_diagnosis": None,  # diagnóstico del último trade
+    "pre_trade_eval": None,        # última evaluación pre-trade
+    "post_trade_phase": False,     # ¿Está en fase de evaluación post-trade?
+    "pending_entries": {},         # Entradas pendientes no descartadas por activo
 }
 
 ASSETS = ["EURUSD-OTC", "GBPUSD-OTC", "AUDUSD-OTC", "EURJPY-OTC"]
@@ -265,18 +274,61 @@ def make_learning_panel() -> Panel:
     grid.add_row("[dim]Trades aprendidos[/dim]", f"[white]{learner.total_trades}[/white]")
     grid.add_row("[dim]WR aprendido[/dim]", f"[{'green' if wr>=0.55 else 'yellow'}]{wr:.1%}[/]")
 
-    # IA del último análisis
+    # ── Cascada H1→M15→M5→M1 ──────────────────────────────────────────────
     sig = state.get("last_signal", {})
+    cascade = sig.get("cascade", state.get("cascade_status", {}).get(
+        state.get("current_asset",""), {}
+    ))
+    if cascade:
+        h1  = cascade.get("h1",  "?")
+        m15 = cascade.get("m15", "?")
+        m5  = cascade.get("m5",  "?")
+        m1  = cascade.get("m1",  "?")
+
+        def tf_col(d):
+            return "green" if d == "up" else "red" if d == "down" else "dim"
+
+        tf_str = (
+            f"[{tf_col(h1)}]H1:{h1[:1].upper()}[/{tf_col(h1)}] "
+            f"[{tf_col(m15)}]M15:{m15[:1].upper()}[/{tf_col(m15)}] "
+            f"[{tf_col(m5)}]M5:{m5[:1].upper()}[/{tf_col(m5)}] "
+            f"[{tf_col(m1)}]M1:{m1[:1].upper()}[/{tf_col(m1)}]"
+        )
+        aligned = cascade.get("aligned", False)
+        advanced = cascade.get("advanced", False)
+        at_sr   = cascade.get("at_sr", False)
+        grid.add_row("[dim]Cascada TF[/dim]", tf_str)
+        grid.add_row(
+            "[dim]Alineada/Avanzada/S/R[/dim]",
+            f"[{'green' if aligned else 'red'}]{'✔' if aligned else '✗'}[/] "
+            f"[{'green' if advanced else 'yellow'}]{'✔' if advanced else '·'}[/] "
+            f"[{'green' if at_sr else 'yellow'}]{'✔' if at_sr else '·'}[/]"
+        )
+
+    # Post-trade evaluation status
+    last_result = state.get("last_trade_result")
+    if last_result:
+        r_col = "green" if last_result == "WIN" else "red" if last_result == "LOSS" else "yellow"
+        grid.add_row("[dim]Último resultado[/dim]", f"[{r_col}]{last_result}[/{r_col}]")
+
+    # Pre-trade eval
+    pre = state.get("pre_trade_eval")
+    if pre:
+        q = getattr(pre, "quality_vs_prev", "")
+        q_col = "green" if q in ("MEJOR","PRIMERA") else "yellow" if q == "SIMILAR" else "red"
+        grid.add_row("[dim]Setup vs anterior[/dim]", f"[{q_col}]{q}[/{q_col}]")
+
+    # IA del último análisis
     ai_label   = sig.get("ai_label", "")
     ai_score   = sig.get("ai_score", 0)
     ai_colors  = {"EXCELENTE":"green","BUENO":"green","MODERADO":"yellow",
                   "DÉBIL":"orange1","SKIP":"red","NORMAL":"dim"}
     if ai_label:
         ai_col = ai_colors.get(ai_label, "dim")
-        grid.add_row("[dim]IA último análisis[/dim]",
+        grid.add_row("[dim]IA[/dim]",
                      f"[{ai_col}]{ai_label} {ai_score:.0f}[/{ai_col}]")
 
-    top = learner.get_top_conditions(3)
+    top = learner.get_top_conditions(2)
     for c in top:
         name = c["condition"].replace("_", " ")[:18]
         cwr  = c["win_rate"]
@@ -293,7 +345,7 @@ def make_learning_panel() -> Panel:
             text = Text.from_markup(line)
             grid.add_row(text, "")
 
-    return Panel(grid, title="[bold]IA + Aprendizaje[/bold]", border_style="magenta", padding=(0,1))
+    return Panel(grid, title="[bold]Cascada + IA + Aprendizaje[/bold]", border_style="magenta", padding=(0,1))
 
 
 def make_log_panel() -> Panel:
@@ -381,14 +433,18 @@ def record_trade(asset, direction, amount, confidence, result, pnl,
     state["balance"] = max(0, state["balance"] + pnl)
 
 
-# ─── Bucle principal ──────────────────────────────────────────────────────────
+# ─── Bucle principal v5.0 ─────────────────────────────────────────────────────
+# Estrategia: una operación por ciclo de análisis
+# Después de cada trade, evaluación obligatoria antes de la siguiente entrada
+# El pre-evaluador compara el nuevo setup vs esperar, nunca descarta una entrada buena
 
 def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
     email    = os.getenv("EXNOVA_EMAIL", "")
     password = os.getenv("EXNOVA_PASSWORD", "")
-    learner  = get_adaptive_learner()
-    memory   = get_market_memory()
+    learner   = get_adaptive_learner()
+    memory    = get_market_memory()
     evaluator = TradeEvaluator()
+    pre_eval  = PreTradeEvaluator()
 
     log("Conectando a Exnova PRACTICE...", "INFO")
     state["status"] = "CONECTANDO"
@@ -408,12 +464,17 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
     state["initial_balance"] = balance
     rm.initialize(balance)
     log(f"Conectado. Balance práctica: ${balance:,.2f}", "INFO")
-    log(f"Sistema de aprendizaje cargado. {learner.summary()}", "LEARN")
-    log("Iniciando escaneo de zonas y análisis de mercado...", "INFO")
+    log(f"Sistema v5.0: cascada H1→M15→M5→M1 activada", "INFO")
+    log(f"Aprendizaje cargado. {learner.summary()}", "LEARN")
+    log("Iniciando escaneo de zonas y análisis en cascada...", "INFO")
     state["status"] = "ANALIZANDO"
 
     asset_idx = 0
     last_reconnect = time.time()
+    # Ciclo de análisis: rotamos activos hasta encontrar uno con setup válido
+    # Después de una operación, evaluamos el resultado antes de continuar
+    trade_executed_in_cycle = False
+    cycle_start_time = time.time()
 
     while state["running"]:
         try:
@@ -433,18 +494,50 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                 log(f"PAUSA: {state['consecutive_losses']} pérdidas seguidas. Esperando 5 min.", "WARN")
                 time.sleep(300)
                 state["consecutive_losses"] = 0
+                trade_executed_in_cycle = False
                 continue
 
+            # ── Si ya operamos en este ciclo, iniciar fase de evaluación ──────
+            if trade_executed_in_cycle:
+                state["post_trade_phase"] = True
+                last_trade = state.get("last_trade_record")
+                last_diag  = state.get("last_trade_diagnosis")
+                result = state.get("last_trade_result", "?")
+
+                if last_trade and last_diag:
+                    cause = last_diag.get("primary_cause", "desconocida") if isinstance(last_diag, dict) else "evaluando"
+                    log(f"Post-trade [{result}]: causa principal = {cause}", "LEARN")
+
+                # Refrescar S/R en todos los activos después del trade
+                for a in ASSETS:
+                    try:
+                        engine.force_rescan_zones(a, market_data)
+                    except Exception:
+                        pass
+                log("S/R actualizados tras entrada — buscando próximo setup...", "ZONE")
+
+                trade_executed_in_cycle = False
+                state["post_trade_phase"] = False
+                cycle_start_time = time.time()
+                time.sleep(4)
+                continue
+
+            # ── Rotar activos buscando setup en cascada ───────────────────────
             asset = ASSETS[asset_idx % len(ASSETS)]
             asset_idx += 1
             state["current_asset"] = asset
             state["status"] = "ANALIZANDO"
 
-            # ── Analizar con el motor inteligente ──
+            # ── Analizar con el motor inteligente (v5.0 incluye cascada) ──────
             signal = engine.analyze(asset, market_data)
 
             if signal:
                 state["last_signal"] = signal
+
+                # Guardar estado de cascada para el dashboard
+                if "cascade" in signal:
+                    state["cascade_status"][asset] = signal["cascade"]
+
                 action     = signal.get("action", "WAIT")
                 confidence = signal.get("confidence", 0)
                 score      = signal.get("score", 0)
@@ -453,21 +546,60 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                     time_since = now - state["last_trade_time"]
                     cooldown_needed = COOLDOWN_AFTER_LOSS if state["consecutive_losses"] > 0 else MIN_BETWEEN_TRADES
                     if time_since < cooldown_needed:
-                        log(f"Cooldown: {int(cooldown_needed - time_since)}s más", "WAIT")
+                        remaining = int(cooldown_needed - time_since)
+                        log(f"Cooldown: {remaining}s más", "WAIT")
                     elif rm.is_stopped:
                         log(f"Risk Manager activo: {rm.stop_reason}", "WARN")
                     else:
-                        amount = rm.calculate_position_size(confidence=confidence)
-                        if amount > 0:
-                            execute_trade(market_data, rm, signal, amount, learner, memory, evaluator)
+                        # ── Evaluación pre-trade obligatoria ─────────────────
+                        # Compara el nuevo setup contra el historial reciente
+                        # y contra "esperar algo mejor"
+                        cascade_obj = engine._last_cascade_result.get(asset)
+                        pre_decision = pre_eval.evaluate_entry(
+                            last_trade=state.get("last_trade_record"),
+                            last_diagnosis=state.get("last_trade_diagnosis"),
+                            new_signal=signal,
+                            cascade=cascade_obj,
+                            recent_trades=state["trades"][-10:],
+                        )
+                        state["pre_trade_eval"] = pre_decision
+
+                        # Log de la evaluación
+                        for reason in pre_decision.reasoning[-3:]:
+                            log(f"Pre-eval: {reason}", "LEARN")
+
+                        if pre_decision.should_enter:
+                            amount = rm.calculate_position_size(confidence=confidence)
+                            if amount > 0:
+                                log(f"Pre-eval: {pre_decision.suggestion} (score={pre_decision.new_setup_score:.0f})", "INFO")
+                                execute_trade(market_data, rm, signal, amount, learner, memory, evaluator)
+                                trade_executed_in_cycle = True
+                                # Solo una operación por ciclo — esperar evaluación
+                                log("Ciclo completado. Evaluando resultado antes de próxima entrada.", "LEARN")
+                        else:
+                            # El pre-evaluador dice esperar, pero no descartamos la entrada
+                            # La guardamos como pendiente y seguimos buscando
+                            pending = state["pending_entries"].get(asset, [])
+                            pending.append({
+                                "signal": signal,
+                                "reason": pre_decision.wait_reason,
+                                "timestamp": now,
+                                "score": pre_decision.new_setup_score,
+                            })
+                            # Mantener solo las 3 más recientes por activo
+                            state["pending_entries"][asset] = pending[-3:]
+                            log(f"Pre-eval: ESPERAR — {pre_decision.wait_reason[:70]}", "WAIT")
+
                 elif action == "WAIT":
                     reason = signal.get("reason", "")
-                    if reason and "zona" in reason.lower():
-                        log(f"{asset} | {reason}", "ZONE")
+                    if reason and "cascada" in reason.lower():
+                        log(f"{asset} | {reason[:80]}", "ZONE")
+                    elif reason and "zona" in reason.lower():
+                        log(f"{asset} | {reason[:80]}", "ZONE")
                     elif reason:
-                        log(f"{asset} | {reason}", "WAIT")
+                        log(f"{asset} | {reason[:80]}", "WAIT")
                 else:
-                    log(f"{asset} | Score {score:.0f} | {signal.get('reason', '')} ", "WAIT")
+                    log(f"{asset} | Score {score:.0f} | {signal.get('reason', '')[:70]}", "WAIT")
 
             time.sleep(6)
 
@@ -551,11 +683,17 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
                 "pattern": pattern, "order_id": str(order_id),
                 "entry_price": signal.get("zone", 0.0) or amount,
                 "expiration_minutes": signal.get("expiration_minutes", duration),
+                "cascade": signal.get("cascade", {}),
             }
             diagnosis = evaluator.evaluate(trade_record, context, conditions,
                                            df_m1_after=df_after)
             learner.learn_from_trade(conditions, result, diagnosis)
             state["last_diagnosis"] = evaluator.format_for_display(diagnosis)
+
+            # ── Guardar para evaluación pre-trade del siguiente ciclo ─────────
+            state["last_trade_result"]    = result
+            state["last_trade_record"]    = trade_record
+            state["last_trade_diagnosis"] = diagnosis
 
             # Actualizar memoria de zona
             if zone_obj:
@@ -564,11 +702,18 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
                 memory.add_or_update_zone(asset, zone_obj.level, zone_obj.zone_type, reacted)
                 memory.save()
 
-            # Log de aprendizaje
-            if result == "LOSS" and diagnosis.get("lessons"):
-                log(f"Aprendizaje: {diagnosis['lessons'][0]}", "LEARN")
-            elif result == "WIN" and diagnosis.get("what_worked"):
-                log(f"Confirmado: {diagnosis['what_worked'][0]}", "LEARN")
+            # Log de aprendizaje con causa específica
+            if result == "LOSS":
+                cause = diagnosis.get("primary_cause", "desconocida") if isinstance(diagnosis, dict) else "evaluando"
+                if diagnosis.get("lessons") if isinstance(diagnosis, dict) else False:
+                    log(f"LOSS — causa: {cause} | {diagnosis['lessons'][0]}", "LEARN")
+                else:
+                    log(f"LOSS — evaluando causa: {cause}", "LEARN")
+            elif result == "WIN":
+                if isinstance(diagnosis, dict) and diagnosis.get("what_worked"):
+                    log(f"WIN — confirmado: {diagnosis['what_worked'][0]}", "LEARN")
+                else:
+                    log(f"WIN — setup válido confirmado", "LEARN")
 
         else:
             log(f"Orden rechazada: {order_id}", "ERROR")
@@ -592,8 +737,8 @@ def main():
 
     console.clear()
     console.print(Panel.fit(
-        "[bold cyan]EXNOVA ULTRA-SMART BOT v4.0[/bold cyan]\n"
-        "[dim]Motor inteligente + Aprendizaje adaptativo + Memoria de zonas[/dim]",
+        "[bold cyan]EXNOVA ULTRA-SMART BOT v5.0 — CASCADA H1→M15→M5→M1[/bold cyan]\n"
+        "[dim]Cascada de tendencia · Una op/ciclo · Evaluación obligatoria · Liquidez evitada[/dim]",
         border_style="cyan"
     ))
 
