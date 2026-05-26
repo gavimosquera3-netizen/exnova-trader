@@ -1,0 +1,19 @@
+{
+  "total": 1,
+  "wins": 0,
+  "losses": 1,
+  "total_pnl": -10.0,
+  "loss_causes": {
+    "zona demasiado débil — precio la rompió ": 1
+  },
+  "last_10": [
+    {
+      "result": "LOSS",
+      "pnl": -10.0,
+      "asset": "EURUSD-OTC",
+      "dir": "PUT",
+      "cause": "LOSS: zona demasiado débil — precio la rompió fácilmente"
+    }
+  ],
+  "win_rate_pct": 0.0
+}

@@ -29,6 +29,7 @@ from brain.adaptive_learner import get_adaptive_learner
 from brain.market_memory import get_market_memory
 from brain.trade_evaluator import TradeEvaluator
 from brain.pre_trade_evaluator import PreTradeEvaluator
+from brain.trade_logger import log_trade as tlog
 from engine.intelligent_engine import IntelligentEngine
 
 console = Console()
@@ -695,6 +696,30 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
             state["last_trade_record"]    = trade_record
             state["last_trade_diagnosis"] = diagnosis
 
+            # ── Log detallado de la operación (trade_log.jsonl) ───────────────
+            cascade_obj = signal.get("cascade", {})
+            zone_level  = zone_obj.level if zone_obj else signal.get("zone", 0.0)
+            zone_type   = zone_obj.zone_type if zone_obj else ""
+            zone_str_v  = zone_obj.strength if zone_obj else signal.get("zone_strength", 0.0)
+            zone_touch  = zone_obj.touches if zone_obj else 0
+            tlog(
+                asset=asset, direction=direction, amount=amount,
+                entry_price=signal.get("entry_price", zone_level),
+                expiration_min=duration,
+                confidence=confidence, result=result, pnl=pnl,
+                zone_level=zone_level, zone_type=zone_type,
+                zone_strength=zone_str_v, zone_touches=zone_touch,
+                pattern=pattern,
+                rsi_value=context.get("rsi", 50.0),
+                macd_signal=context.get("macd_signal", ""),
+                cascade=cascade_obj if isinstance(cascade_obj, dict) else {},
+                ai_score=signal.get("ai_score", 0.0),
+                ai_label=signal.get("ai_label", ""),
+                final_score=signal.get("score", 0.0),
+                conditions=conditions,
+                diagnosis=diagnosis if isinstance(diagnosis, dict) else None,
+            )
+
             # Actualizar memoria de zona
             if zone_obj:
                 reacted = (result == "WIN" and direction == "CALL" and zone_obj.zone_type == "support") or \
@@ -705,13 +730,15 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
             # Log de aprendizaje con causa específica
             if result == "LOSS":
                 cause = diagnosis.get("primary_cause", "desconocida") if isinstance(diagnosis, dict) else "evaluando"
-                if diagnosis.get("lessons") if isinstance(diagnosis, dict) else False:
-                    log(f"LOSS — causa: {cause} | {diagnosis['lessons'][0]}", "LEARN")
+                lesson = (diagnosis.get("lessons") or [""])[0] if isinstance(diagnosis, dict) else ""
+                if lesson:
+                    log(f"LOSS — causa: {cause} | {lesson}", "LEARN")
                 else:
                     log(f"LOSS — evaluando causa: {cause}", "LEARN")
             elif result == "WIN":
-                if isinstance(diagnosis, dict) and diagnosis.get("what_worked"):
-                    log(f"WIN — confirmado: {diagnosis['what_worked'][0]}", "LEARN")
+                worked = (diagnosis.get("what_worked") or []) if isinstance(diagnosis, dict) else []
+                if worked:
+                    log(f"WIN — confirmado: {worked[0]}", "LEARN")
                 else:
                     log(f"WIN — setup válido confirmado", "LEARN")
 

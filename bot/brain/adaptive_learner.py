@@ -72,7 +72,7 @@ class AdaptiveLearner:
         "min_score_to_trade": 0.45,
     }
 
-    def __init__(self, persist_path: str = "brain/learning_state.json"):
+    def __init__(self, persist_path: str = "brain/adaptive_state.json"):
         self.persist_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "..", persist_path
         )
@@ -237,21 +237,22 @@ class AdaptiveLearner:
 
     def _save(self):
         try:
-            existing = {}
-            if os.path.exists(self.persist_path):
-                with open(self.persist_path, "r") as f:
-                    existing = json.load(f)
-            existing["weights"] = self.weights
-            existing["thresholds"] = self.thresholds
-            existing["condition_stats"] = self.condition_stats
-            existing["total_trades"] = self.total_trades
-            existing["total_wins"] = self.total_wins
-            existing["last_updated"] = time.time()
             os.makedirs(os.path.dirname(self.persist_path), exist_ok=True)
-            with open(self.persist_path, "w") as f:
-                json.dump(existing, f, indent=2)
-        except Exception:
-            pass
+            data = {
+                "weights": self.weights,
+                "thresholds": self.thresholds,
+                "condition_stats": self.condition_stats,
+                "total_trades": self.total_trades,
+                "total_wins": self.total_wins,
+                "last_updated": time.time(),
+            }
+            tmp = self.persist_path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, self.persist_path)
+        except Exception as e:
+            import sys
+            print(f"[AdaptiveLearner] ERROR guardando estado: {e}", file=sys.stderr)
 
     def _load(self):
         if not os.path.exists(self.persist_path):
