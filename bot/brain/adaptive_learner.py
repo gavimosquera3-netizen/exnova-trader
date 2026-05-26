@@ -41,6 +41,7 @@ class AdaptiveLearner:
         "pattern_doji_reversal": 1.0,
         "pattern_morning_star": 1.0,
         "pattern_strong": 1.0,          # cualquier patrón fuerte
+        "has_any_pattern": 1.0,         # existe al menos un patrón reconocido
         # MACD
         "macd_cross": 1.0,
         "macd_hist_turning": 1.0,
@@ -50,14 +51,25 @@ class AdaptiveLearner:
         "market_phase_ranging": 1.0,    # mercado en rango (bueno para reversiones)
         "market_phase_trending": 1.0,   # mercado en tendencia
         "setup_quality_high": 1.0,      # setup_quality > 0.7
+        "rejection_visible": 1.0,       # vela de rechazo visible en zona
+        "candle_confirming": 1.0,       # vela M1 confirma dirección
     }
 
     DEFAULT_THRESHOLDS = {
-        "min_zone_strength": 0.40,
-        "min_rsi_distance": 15.0,       # cuánto debe alejarse el RSI de 50
-        "min_zone_hold_rate": 0.55,
-        "min_setup_quality": 0.50,
-        "min_score_to_trade": 0.62,
+        "min_zone_strength": 0.30,      # reducido: detectar más zonas válidas
+        "min_rsi_distance": 12.0,       # cuánto debe alejarse el RSI de 50
+        "min_zone_hold_rate": 0.40,     # reducido para bootstrap
+        "min_setup_quality": 0.45,
+        "min_score_to_trade": 0.52,     # reducido para que el bot arranque y aprenda
+    }
+
+    # Thresholds cuando el bot tiene pocos datos (< 15 trades)
+    BOOTSTRAP_THRESHOLDS = {
+        "min_zone_strength": 0.25,
+        "min_rsi_distance": 10.0,
+        "min_zone_hold_rate": 0.35,
+        "min_setup_quality": 0.38,
+        "min_score_to_trade": 0.45,
     }
 
     def __init__(self, persist_path: str = "brain/learning_state.json"):
@@ -180,9 +192,21 @@ class AdaptiveLearner:
             )
 
     def get_min_score(self) -> float:
-        return self.thresholds.get("min_score_to_trade", 0.62)
+        """
+        Retorna el umbral mínimo de score para operar.
+        Modo bootstrap (< 15 trades): usa thresholds reducidos para que el bot
+        pueda acumular datos de aprendizaje antes de volverse más selectivo.
+        """
+        if self.total_trades < 15:
+            return self.BOOTSTRAP_THRESHOLDS.get("min_score_to_trade", 0.45)
+        return self.thresholds.get("min_score_to_trade", 0.52)
 
     def get_threshold(self, name: str, default: float = 0.5) -> float:
+        """
+        Retorna un threshold específico. En bootstrap usa valores reducidos.
+        """
+        if self.total_trades < 15 and name in self.BOOTSTRAP_THRESHOLDS:
+            return self.BOOTSTRAP_THRESHOLDS[name]
         return self.thresholds.get(name, default)
 
     def get_top_conditions(self, n: int = 5) -> List[Dict]:
