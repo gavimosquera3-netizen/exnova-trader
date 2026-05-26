@@ -137,10 +137,11 @@ class CascadeTrendAnalyzer:
         nearest_sr = sr_levels[0] if sr_levels else None
 
         # Verificar si estamos en un S/R válido
+        # Tolerancia amplia para que el bot pueda operar y aprender
         at_valid_sr = (
             nearest_sr is not None and
-            nearest_sr.distance_pct <= 0.0020 and  # dentro del 0.20%
-            nearest_sr.strength >= 0.45
+            nearest_sr.distance_pct <= 0.0035 and  # dentro del 0.35%
+            nearest_sr.strength >= 0.28             # fuerza mínima baja para aprender
         )
 
         # Verificar coherencia: el S/R debe ser del tipo correcto
@@ -164,12 +165,15 @@ class CascadeTrendAnalyzer:
         m5_str  = m5_level.direction  if m5_level  else "N/A"
         m1_str  = m1_level.direction  if m1_level  else "N/A"
 
+        # should_enter = condición ideal completa
+        # Pero el engine usará esto de forma advisory (penalizará pero no bloqueará del todo)
         should_enter = (
             cascade_aligned and
             trend_advanced  and
-            at_valid_sr     and
             not liq_risk
         )
+        # at_valid_sr es deseable pero no obligatorio para should_enter
+        # (el engine ya valida zona en su paso 3)
 
         wait_parts = []
         if not cascade_aligned:
@@ -220,7 +224,7 @@ class CascadeTrendAnalyzer:
         lows   = df["low"].values.astype(float)
         n = len(closes)
 
-        # EMA 20 y 9 para dirección
+        # ── EMA 9 y 20 ───────────────────────────────────────────────────────
         ema9  = self._ema(closes, min(9,  n - 1))
         ema20 = self._ema(closes, min(20, n - 1))
 
@@ -228,40 +232,59 @@ class CascadeTrendAnalyzer:
         slope_window = min(5, n - 1)
         ema_slope = (ema20[-1] - ema20[-slope_window]) / (ema20[-slope_window] + 1e-10) * 100
 
-        # Estructura de HH/HL o LH/LL
-        peaks, troughs = self._find_pivots(highs, lows, n)
+        ema_up   = ema9[-1] > ema20[-1] and ema_slope > 0.0005  # pendiente positiva real
+        ema_down = ema9[-1] < ema20[-1] and ema_slope < -0.0005
 
+        # ── Pendiente simple de closes (más directa) ─────────────────────────
+        # Comparar primer y último tercio del array para dirección general
+        third = max(1, n // 3)
+        first_avg = float(np.mean(closes[:third]))
+        last_avg  = float(np.mean(closes[-third:]))
+        price_change_pct = (last_avg - first_avg) / (first_avg + 1e-10) * 100
+
+        slope_up   = price_change_pct >  0.02   # +0.02% neto = tendencia alcista
+        slope_down = price_change_pct < -0.02
+
+        # ── Estructura de HH/HL o LH/LL (complementaria, no obligatoria) ────
+        peaks, troughs = self._find_pivots(highs, lows, n)
         hh = len(peaks)   >= 2 and peaks[-1][1]   > peaks[-2][1]
         hl = len(troughs) >= 2 and troughs[-1][1]  > troughs[-2][1]
         lh = len(peaks)   >= 2 and peaks[-1][1]   < peaks[-2][1]
         ll = len(troughs) >= 2 and troughs[-1][1]  < troughs[-2][1]
 
-        # Dirección basada en estructura + EMA
-        ema_up   = ema9[-1] > ema20[-1] and ema_slope > 0
-        ema_down = ema9[-1] < ema20[-1] and ema_slope < 0
+        struct_bullish = hh or hl
+        struct_bearish = ll or lh
 
-        if (hh and hl) or (ema_up and (hh or hl)):
+        # ── Decisión de dirección: consenso de 3 señales ─────────────────────
+        # up_votes / down_votes — necesita al menos 2 de 3 señales
+        up_votes   = int(ema_up) + int(slope_up)   + int(struct_bullish)
+        down_votes = int(ema_down) + int(slope_down) + int(struct_bearish)
+
+        if up_votes >= 2:
             direction = "up"
             structure = "bullish"
-        elif (ll and lh) or (ema_down and (ll or lh)):
+        elif down_votes >= 2:
             direction = "down"
             structure = "bearish"
-        elif hh and ll:
-            direction = "neutral"
-            structure = "choppy"
+        elif up_votes == 1 and down_votes == 0 and slope_up:
+            direction = "up"    # Solo señal suave de slope
+            structure = "weak_bullish"
+        elif down_votes == 1 and up_votes == 0 and slope_down:
+            direction = "down"
+            structure = "weak_bearish"
         else:
             direction = "neutral"
-            structure = "flat"
+            structure = "flat" if abs(price_change_pct) < 0.01 else "choppy"
 
-        # Fuerza de la tendencia
+        # ── Fuerza de la tendencia (0-1) ─────────────────────────────────────
         strength = 0.0
         if direction != "neutral":
-            struct_score = 0.5 if (hh and hl) or (ll and lh) else 0.25
-            ema_score    = 0.3 if (ema_up and direction == "up") or (ema_down and direction == "down") else 0.0
-            slope_score  = min(abs(ema_slope) / 0.05, 0.2)
-            strength     = min(1.0, struct_score + ema_score + slope_score)
+            ema_score    = 0.35 if ema_up or ema_down else 0.0
+            slope_score  = min(abs(price_change_pct) / 0.10, 0.35)
+            struct_score = 0.30 if (hh and hl) or (ll and lh) else 0.10 if (hh or hl or ll or lh) else 0.0
+            strength = min(1.0, ema_score + slope_score + struct_score)
 
-        # Cuántas velas lleva la tendencia activa
+        # ── Cuántas velas lleva la tendencia ─────────────────────────────────
         candles_in_trend = self._count_trend_bars(closes, direction, min(20, n))
 
         # Swing relevante
@@ -408,24 +431,31 @@ class CascadeTrendAnalyzer:
     # ── Conteo de barras en tendencia ─────────────────────────────────────────
 
     def _count_trend_bars(self, closes: np.ndarray, direction: str, lookback: int) -> int:
-        """Cuenta cuántas velas consecutivas recientes están en la dirección de la tendencia."""
+        """
+        Cuenta velas recientes en la dirección de la tendencia.
+        Permite hasta 1 barra contraria cada 4 (el mercado siempre tiene pullbacks).
+        """
         if direction == "neutral" or len(closes) < 3:
             return 0
 
-        count = 0
         recent = closes[-lookback:]
-        for i in range(len(recent) - 1, 0, -1):
-            if direction == "up"   and recent[i] > recent[i-1]:
-                count += 1
-            elif direction == "down" and recent[i] < recent[i-1]:
-                count += 1
+        n = len(recent)
+        aligned = 0
+        contra  = 0
+        # Recorremos de más reciente a más antiguo
+        for i in range(n - 1, 0, -1):
+            if (direction == "up"   and recent[i] > recent[i-1]) or \
+               (direction == "down" and recent[i] < recent[i-1]):
+                aligned += 1
+                contra = 0  # Resetear contador de contras tras barra alineada
             else:
-                # Permitir hasta 1 barra contraria en los últimos 5
-                if count > 3:
+                contra += 1
+                # Permitir máximo 1 contra por cada 3 alineadas
+                # Si hay 2+ contras seguidas, la tendencia se rompió
+                if contra >= 2:
                     break
-                else:
-                    break
-        return count
+
+        return aligned
 
     # ── Utilidades ────────────────────────────────────────────────────────────
 

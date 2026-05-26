@@ -461,43 +461,36 @@ class IntelligentEngine:
             )
             self._last_cascade_result[asset] = cascade_result
 
-            # Si la cascada dice NEUTRAL (mercado sin dirección), esperar
-            if cascade_result.direction == "NEUTRAL":
+            # ── Modo advisory: la cascada guía pero NO bloquea completamente ──
+            # El bot DEBE poder operar para aprender. La cascada penaliza/bonifica
+            # el score final pero solo bloquea en casos extremos (dirección opuesta clara).
+
+            # Usar la dirección de la cascada como dirección esperada si está alineada
+            if cascade_result.direction != "NEUTRAL":
+                if cascade_result.cascade_aligned:
+                    # Cascada alineada → usar su dirección
+                    expected_dir = cascade_result.direction
+                elif expected_dir == "NEUTRAL":
+                    # Sin dirección del contexto, usar la cascada aunque no esté 100% alineada
+                    expected_dir = cascade_result.direction
+
+            # Bloqueo SOLO cuando la cascada ve dirección OPUESTA con alineación alta
+            # (ej: contexto dice CALL pero H1+M15+M5 dicen bajista con fuerza ≥ 0.75)
+            if (cascade_result.direction != "NEUTRAL" and
+                cascade_result.alignment_score >= 0.75 and
+                expected_dir != "NEUTRAL" and
+                cascade_result.direction != expected_dir):
                 return self._wait(
-                    f"Sin dirección en cascada — {cascade_result.wait_reason[:80]}",
+                    f"Cascada opuesta al setup ({cascade_result.direction} vs {expected_dir})",
                     asset, context=context
                 )
 
-            # Usar la dirección de la cascada como dirección esperada (más confiable)
-            # Solo si es más específico que el contexto
-            if cascade_result.cascade_aligned and cascade_result.direction != "NEUTRAL":
-                cascade_dir = cascade_result.direction
-                if expected_dir == "NEUTRAL" or expected_dir != cascade_dir:
-                    expected_dir = cascade_dir
-
-            # Si la cascada dice que NO se debe entrar, reportar razón y esperar
-            if not cascade_result.should_enter:
-                return {
-                    "asset": asset,
-                    "action": "WAIT",
-                    "signal": cascade_result.direction,
-                    "score": cascade_result.alignment_score * 100,
-                    "confidence": cascade_result.alignment_score,
-                    "reason": f"Cascada: {cascade_result.wait_reason[:90]}",
-                    "phase": phase,
-                    "zone": nearest_zone.level,
-                    "zone_strength": nearest_zone.strength,
-                    "context": context,
-                    "cascade": {
-                        "h1": cascade_result.h1_trend,
-                        "m15": cascade_result.m15_trend,
-                        "m5": cascade_result.m5_trend,
-                        "m1": cascade_result.m1_trend,
-                        "aligned": cascade_result.cascade_aligned,
-                        "advanced": cascade_result.trend_advanced,
-                        "at_sr": cascade_result.at_valid_sr,
-                    },
-                }
+            # Bloqueo si liquidez detectada con señal débil (evitar trampa)
+            if cascade_result.liquidity_risk and cascade_result.alignment_score < 0.40:
+                return self._wait(
+                    f"Trampa liquidez: {cascade_result.liquidity_reason[:70]}",
+                    asset, context=context
+                )
 
             # Si dirección no está clara la IA puede resolverlo — no bloqueamos aquí
 
@@ -606,24 +599,41 @@ class IntelligentEngine:
                 ai_label = "NORMAL"; ai_narrative = f"IA no disponible: {ai_err}"
                 ai_should = True
 
-            # ── 9. Puntuación combinada (AdaptiveLearner + IA) ────────────────
+            # ── 9. Puntuación combinada (AdaptiveLearner + IA + Cascada) ─────────
             adaptive_score, breakdown = self.learner.score_conditions(conditions)
             min_score = self.learner.get_min_score()
 
             # Penalizaciones suaves (no duras) — solo reducen puntaje
             soft_penalties = 0.0
             if not zone_ctx.get("trend_aligned", True):
-                soft_penalties += 0.07   # Reducido: contra-tendencia penaliza menos
+                soft_penalties += 0.07
             if rsi_dist < self.learner.get_threshold("min_rsi_distance", 8.0):
                 soft_penalties += 0.04
             if nearest_zone.hold_rate < self.learner.get_threshold("min_zone_hold_rate", 0.45):
                 soft_penalties += 0.05
             if not timing["valid"]:
-                soft_penalties += 0.06   # Timing imperfecto penaliza pero no bloquea
+                soft_penalties += 0.06
 
-            adaptive_adjusted = max(0.0, adaptive_score - soft_penalties)
+            # ── Modificador de cascada (advisory) ────────────────────────────
+            # Bono si cascada alineada y tendencia avanzada → setup de alta calidad
+            # Penalización si cascada no alineada o dirección no confirmada
+            cascade_modifier = 0.0
+            if cascade_result.cascade_aligned:
+                cascade_modifier += 0.08   # Bono por cascada alineada
+            if cascade_result.trend_advanced:
+                cascade_modifier += 0.06   # Bono por tendencia confirmada
+            if cascade_result.at_valid_sr:
+                cascade_modifier += 0.05   # Bono por precio en S/R válido
+            if cascade_result.liquidity_risk:
+                cascade_modifier -= 0.10   # Penalización por trampa de liquidez
+            if not cascade_result.cascade_aligned:
+                cascade_modifier -= 0.06   # Penalización por desalineación
+            # La cascada puede sumar hasta +0.19 o restar hasta -0.16
+            cascade_modifier = max(-0.15, min(0.18, cascade_modifier))
 
-            # Combinación: 50% AdaptiveLearner + 50% MarketAI
+            adaptive_adjusted = max(0.0, adaptive_score - soft_penalties + cascade_modifier)
+
+            # Combinación: 50% AdaptiveLearner (con cascada) + 50% MarketAI
             ai_normalized = ai_score / 100.0
             final_score = adaptive_adjusted * 0.50 + ai_normalized * 0.50
 
@@ -636,6 +646,9 @@ class IntelligentEngine:
                 effective_min = min_score
             elif ai_label in ("DÉBIL",):
                 effective_min = min(min_score + 0.05, 0.75)
+            # Cascada alineada y avanzada → bajar mínimo adicional (setup de calidad)
+            if cascade_result.cascade_aligned and cascade_result.trend_advanced:
+                effective_min = max(0.32, effective_min - 0.05)
 
             # Si la IA dice "debe operar" y el score combinado es razonable, proceder
             if final_score >= effective_min or (ai_should and final_score >= 0.38):
