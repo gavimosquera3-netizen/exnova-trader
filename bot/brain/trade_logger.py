@@ -116,19 +116,23 @@ def _readable_cause(diagnosis: Optional[Dict], result: str, conditions: Dict) ->
 
     cause = diagnosis.get("primary_cause", "")
     cause_map = {
-        "zone_too_weak": "LOSS: zona demasiado débil — precio la rompió fácilmente",
-        "early_entry": "LOSS: entrada prematura — la vela no había cerrado el impulso",
-        "zone_broke": "LOSS: zona rompió bajo presión — no era soporte/resistencia real",
-        "counter_trend": "LOSS: en contra de la tendencia dominante",
-        "no_pattern": "LOSS: sin patrón de vela confirming — entrada sin señal técnica clara",
-        "poor_setup_quality": "LOSS: calidad del setup baja — varias señales débiles",
-        "rsi_not_extreme": "LOSS: RSI no estaba en zona extrema — sin divergencia visible",
-        "cascade_misaligned": "LOSS: cascada desalineada — timeframes sin confirmar dirección",
-        "liquidity_trap": "LOSS: trampa de liquidez — el precio barrió stops antes de revertir",
-        "low_confidence": "LOSS: confianza baja al entrar — setup marginal",
-        "unknown": "LOSS: causa indeterminada — necesita más datos",
+        "zone_too_weak": "zona débil — el precio la rompió sin dificultad",
+        "early_entry": "entrada prematura — vela sin cerrar confirmación",
+        "zone_broke": "zona rompió bajo presión — no era S/R real",
+        "counter_trend": "en contra de la tendencia dominante",
+        "no_pattern": "sin patrón de vela — entrada sin señal técnica",
+        "poor_setup_quality": "calidad del setup baja — señales débiles o contradictorias",
+        "rsi_not_extreme": "RSI no en zona extrema — sin divergencia visible",
+        "cascade_misaligned": "cascada desalineada — timeframes no confirman dirección",
+        "liquidity_trap": "trampa de liquidez — precio barrió stops antes de revertir",
+        "low_confidence": "confianza baja al entrar — setup marginal",
+        "no_rejection_wick": "sin mecha de rechazo en zona — precio no confirmó reversión",
+        "premature_entry": "entrada prematura — impulso no completado en la zona",
+        "unknown": "causa indeterminada — acumulando datos",
     }
-    return cause_map.get(cause, f"LOSS: {cause or 'causa no identificada'}")
+    prefix = "WIN" if result == "WIN" else ("DRAW" if result == "DRAW" else "LOSS")
+    description = cause_map.get(cause, cause or "causa no identificada")
+    return f"{prefix}: {description}"
 
 
 def _update_summary(result: str, pnl: float, cause: str, asset: str, direction: str):

@@ -186,9 +186,28 @@ class AdaptiveLearner:
                 self.thresholds["min_rsi_distance"] + 1.0, 25.0
             )
         elif cause == "zone_broke":
-            # Zona rompió → necesitamos zonas más sólidas
             self.thresholds["min_zone_hold_rate"] = min(
                 self.thresholds["min_zone_hold_rate"] + 0.02, 0.80
+            )
+        elif cause == "no_rejection_wick":
+            # Sin mecha de rechazo → requerir mecha mínima visible
+            self.thresholds["min_rejection_wick"] = min(
+                self.thresholds.get("min_rejection_wick", 0.20) + 0.04, 0.45
+            )
+        elif cause == "premature_entry":
+            # Entrada antes de cerrar la vela → subir threshold de calidad
+            self.thresholds["min_setup_quality"] = min(
+                self.thresholds.get("min_setup_quality", 0.45) + 0.03, 0.80
+            )
+        elif cause in ("counter_trend", "cascade_misaligned"):
+            # Operó contra la tendencia — aumentar score mínimo
+            self.thresholds["min_score_to_trade"] = min(
+                self.thresholds.get("min_score_to_trade", 0.52) + 0.02, 0.70
+            )
+        elif cause == "liquidity_trap":
+            # Trampa de liquidez — requerir mayor distancia a zona
+            self.thresholds["min_zone_hold_rate"] = min(
+                self.thresholds.get("min_zone_hold_rate", 0.40) + 0.03, 0.80
             )
 
     def get_min_score(self) -> float:
