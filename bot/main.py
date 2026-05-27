@@ -30,6 +30,7 @@ from brain.market_memory import get_market_memory
 from brain.trade_evaluator import TradeEvaluator
 from brain.pre_trade_evaluator import PreTradeEvaluator
 from brain.trade_logger import log_trade as tlog
+from brain.zone_watchlist import get_zone_watchlist
 from engine.intelligent_engine import IntelligentEngine
 
 console = Console()
@@ -66,6 +67,9 @@ state = {
     "pre_trade_eval": None,        # última evaluación pre-trade
     "post_trade_phase": False,     # ¿Está en fase de evaluación post-trade?
     "pending_entries": {},         # Entradas pendientes no descartadas por activo
+    # Watchlist de zonas estratégicas v5.1
+    "watchlist_rows": [],          # filas para el panel de vigilancia
+    "watchlist_status": "MAPEANDO",  # estado global del watchlist
 }
 
 ASSETS = ["EURUSD-OTC", "GBPUSD-OTC", "AUDUSD-OTC", "EURJPY-OTC"]
@@ -189,45 +193,68 @@ def make_signal_panel() -> Panel:
     return Panel(table, title="[bold]Última Señal  ·  Motor IA Activo[/bold]", border_style="magenta", padding=(0,1))
 
 
-def make_zones_panel() -> Panel:
+def make_watchlist_panel() -> Panel:
+    """
+    Panel de vigilancia estratégica — muestra el mapa de zonas H1/M15/M5
+    y la proximidad actual del precio a cada nivel clave.
+    Estado de cada zona: AT_ZONE 🔴 / APPROACHING 🟡 / WATCHING 🔵 / FAR ⚫
+    """
     table = Table(box=box.SIMPLE, show_header=True, header_style="bold dim",
                   expand=True, padding=(0,1))
-    table.add_column("Activo", width=13)
+    table.add_column("Par",   width=12)
+    table.add_column("TF",    width=5,  justify="center")
+    table.add_column("Tipo",  width=6,  justify="center")
     table.add_column("Nivel", width=10, justify="right")
-    table.add_column("Tipo", width=11, justify="center")
-    table.add_column("Fuerza", width=8, justify="center")
-    table.add_column("Toques", width=7, justify="center")
-    table.add_column("Hold%", width=7, justify="center")
-    table.add_column("Multi-TF", width=9, justify="center")
+    table.add_column("Dist%", width=7,  justify="right")
+    table.add_column("Estado",width=12, justify="center")
+    table.add_column("H1",    width=5,  justify="center")
+    table.add_column("Fuerza",width=7,  justify="center")
 
-    memory = get_market_memory()
+    STATUS_ICONS = {
+        "at_zone":    ("[bold red]▼ EN ZONA[/bold red]",    "bold red"),
+        "approaching":("[bold yellow]→ APROX[/bold yellow]","bold yellow"),
+        "watching":   ("[cyan]◉ VIGIL[/cyan]",              "cyan"),
+        "far":        ("[dim]· lejos[/dim]",                "dim"),
+    }
+    H1_COLORS = {"up": "green", "down": "red", "neutral": "dim", "?": "dim"}
+
+    rows = state.get("watchlist_rows", [])
     rows_added = 0
-    for asset in ASSETS:
-        zones = memory.get_all_zones(asset, min_strength=0.35)
-        for z in zones[:2]:
-            if rows_added >= 8:
-                break
-            zs = z.strength
-            zs_col = "green" if zs >= 0.7 else "yellow" if zs >= 0.5 else "red"
-            hr = z.hold_rate
-            hr_col = "green" if hr >= 0.7 else "yellow"
-            t_col = "blue" if z.zone_type == "support" else "red" if z.zone_type == "resistance" else "dim"
-            multi = "✔" if z.touches >= 3 else "·"
-            table.add_row(
-                asset,
-                f"{z.level:.5f}",
-                f"[{t_col}]{z.zone_type.upper()[:4]}[/{t_col}]",
-                f"[{zs_col}]{zs:.2f}[/{zs_col}]",
-                str(z.touches),
-                f"[{hr_col}]{hr:.0%}[/{hr_col}]",
-                f"[green]{multi}[/green]",
-            )
-            rows_added += 1
+    for row in rows:
+        if rows_added >= 10:
+            break
+        status = row.get("status", "far")
+        icon, _ = STATUS_ICONS.get(status, STATUS_ICONS["far"])
+        dist = row.get("distance_pct", 1.0)
+        dist_col = "red" if dist < 0.0008 else "yellow" if dist < 0.0025 else "dim"
+        z_type = row.get("zone_type", "?")
+        t_col  = "blue" if z_type == "support" else "red"
+        h1b    = row.get("h1_bias", "?")
+        h1_col = H1_COLORS.get(h1b, "dim")
+        tf_col = "green" if row.get("origin_tf") == "H1" else "yellow" if row.get("origin_tf") == "M15" else "dim"
+        str_val = row.get("strength", 0)
+        str_col = "green" if str_val >= 0.70 else "yellow" if str_val >= 0.45 else "dim"
+
+        table.add_row(
+            row.get("asset", ""),
+            f"[{tf_col}]{row.get('origin_tf','?')}[/{tf_col}]",
+            f"[{t_col}]{z_type[:4].upper()}[/{t_col}]",
+            f"{row.get('level', 0):.5f}",
+            f"[{dist_col}]{dist*100:.3f}%[/{dist_col}]",
+            icon,
+            f"[{h1_col}]{h1b.upper()[:3]}[/{h1_col}]",
+            f"[{str_col}]{str_val:.2f}[/{str_col}]",
+        )
+        rows_added += 1
 
     if rows_added == 0:
-        table.add_row("[dim]---[/dim]", "", "", "", "", "", "[dim]Detectando zonas...[/dim]")
+        table.add_row("[dim]---[/dim]","","","","","[dim]Mapeando zonas H1/M15...[/dim]","","")
 
-    return Panel(table, title="[bold]Zonas Activas Detectadas[/bold]", border_style="blue", padding=(0,1))
+    wl_status = state.get("watchlist_status", "MAPEANDO")
+    status_col = "green" if wl_status == "EN ZONA" else "yellow" if wl_status == "VIGILANDO" else "dim"
+    title = (f"[bold]Mapa de Zonas Estratégicas[/bold]  "
+             f"[{status_col}]● {wl_status}[/{status_col}]")
+    return Panel(table, title=title, border_style="blue", padding=(0,1))
 
 
 def make_trades_table() -> Panel:
@@ -389,7 +416,7 @@ def build_layout() -> Layout:
         Layout(name="bottom"),
     )
     layout["middle"].split_row(
-        Layout(name="zones", ratio=3),
+        Layout(name="watchlist", ratio=3),
         Layout(name="risk", ratio=1),
     )
     layout["bottom"].split_row(
@@ -406,7 +433,7 @@ def build_layout() -> Layout:
 def update_layout(layout: Layout):
     layout["header"].update(make_header())
     layout["signal_row"].update(make_signal_panel())
-    layout["zones"].update(make_zones_panel())
+    layout["watchlist"].update(make_watchlist_panel())
     layout["risk"].update(make_risk_panel())
     layout["trades"].update(make_trades_table())
     layout["learning"].update(make_learning_panel())
@@ -434,10 +461,23 @@ def record_trade(asset, direction, amount, confidence, result, pnl,
     state["balance"] = max(0, state["balance"] + pnl)
 
 
-# ─── Bucle principal v5.0 ─────────────────────────────────────────────────────
-# Estrategia: una operación por ciclo de análisis
-# Después de cada trade, evaluación obligatoria antes de la siguiente entrada
-# El pre-evaluador compara el nuevo setup vs esperar, nunca descarta una entrada buena
+# ─── Bucle principal v5.1 — Sistema de dos fases ──────────────────────────────
+#
+# Fase 1 — MAPA ESTRATÉGICO (cada 30 min):
+#   Analiza H1/M15/M5 de cada par y construye el mapa de zonas clave.
+#   El bot sabe DÓNDE debería reaccionar el precio ANTES de que llegue.
+#
+# Fase 2 — MONITOR DE PROXIMIDAD (continuo):
+#   Revisa si el precio se está acercando a alguna zona del mapa.
+#   FAR (>0.5%)     → heartbeat lento, solo actualizar dashboard
+#   APPROACHING     → alerta, preparar análisis
+#   AT_ZONE (<0.08%)→ activa análisis M1 completo para detectar entrada
+#
+# La entrada SOLO se ejecuta cuando:
+#   ✔ Zona identificada en H1/M15 (no ruido de M1)
+#   ✔ M5 muestra acercamiento limpio y ordenado
+#   ✔ M1 (última vela cerrada) muestra mecha de rechazo visible
+#   ✔ Cascada H1→M15→M5 alineada con la dirección esperada
 
 def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
     email    = os.getenv("EXNOVA_EMAIL", "")
@@ -446,6 +486,7 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
     memory    = get_market_memory()
     evaluator = TradeEvaluator()
     pre_eval  = PreTradeEvaluator()
+    watchlist = get_zone_watchlist()
 
     log("Conectando a Exnova PRACTICE...", "INFO")
     state["status"] = "CONECTANDO"
@@ -465,31 +506,40 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
     state["initial_balance"] = balance
     rm.initialize(balance)
     log(f"Conectado. Balance práctica: ${balance:,.2f}", "INFO")
-    log(f"Sistema v5.0: cascada H1→M15→M5→M1 activada", "INFO")
+    log(f"Sistema v5.1: mapa estratégico H1/M15 + monitor M1", "INFO")
     log(f"Aprendizaje cargado. {learner.summary()}", "LEARN")
-    log("Iniciando escaneo de zonas y análisis en cascada...", "INFO")
-    state["status"] = "ANALIZANDO"
 
-    asset_idx = 0
+    # ── Fase 1 inicial: mapear zonas para todos los pares ─────────────────────
+    state["status"] = "MAPEANDO"
+    state["watchlist_status"] = "MAPEANDO"
+    log("Construyendo mapa de zonas estratégicas H1/M15/M5...", "ZONE")
+    for asset in ASSETS:
+        try:
+            n = watchlist.refresh_zones(asset, market_data)
+            bias = watchlist.get_h1_bias(asset)
+            log(f"{asset}: {n} zonas mapeadas | H1 sesgo={bias}", "ZONE")
+        except Exception as e:
+            log(f"{asset}: error mapeando — {e}", "WARN")
+    state["watchlist_rows"] = watchlist.get_dashboard_rows(ASSETS)
+    state["status"] = "VIGILANDO"
+    state["watchlist_status"] = "VIGILANDO"
+
     last_reconnect = time.time()
-    # Ciclo de análisis: rotamos activos hasta encontrar uno con setup válido
-    # Después de una operación, evaluamos el resultado antes de continuar
     trade_executed_in_cycle = False
-    cycle_start_time = time.time()
 
     while state["running"]:
         try:
             state["cycle"] += 1
             now = time.time()
 
-            # Reconexión periódica
+            # ── Reconexión periódica ──────────────────────────────────────────
             if now - last_reconnect > 240:
                 if not market_data.is_really_connected():
                     log("Reconectando...", "WARN")
                     market_data.reconnect(email, password)
                 last_reconnect = now
 
-            # Cooldown por pérdidas consecutivas
+            # ── Pausa por pérdidas consecutivas ──────────────────────────────
             if state["consecutive_losses"] >= MAX_CONSEC_LOSSES:
                 state["status"] = "PAUSA_RIESGO"
                 log(f"PAUSA: {state['consecutive_losses']} pérdidas seguidas. Esperando 5 min.", "WARN")
@@ -498,44 +548,118 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                 trade_executed_in_cycle = False
                 continue
 
-            # ── Si ya operamos en este ciclo, iniciar fase de evaluación ──────
+            # ── Post-trade: evaluar y refrescar zonas ─────────────────────────
             if trade_executed_in_cycle:
                 state["post_trade_phase"] = True
-                last_trade = state.get("last_trade_record")
                 last_diag  = state.get("last_trade_diagnosis")
-                result = state.get("last_trade_result", "?")
+                result_str = state.get("last_trade_result", "?")
+                if isinstance(last_diag, dict):
+                    cause = last_diag.get("primary_cause", "desconocida")
+                    log(f"Post-trade [{result_str}]: causa = {cause}", "LEARN")
 
-                if last_trade and last_diag:
-                    cause = last_diag.get("primary_cause", "desconocida") if isinstance(last_diag, dict) else "evaluando"
-                    log(f"Post-trade [{result}]: causa principal = {cause}", "LEARN")
-
-                # Refrescar S/R en todos los activos después del trade
+                # Forzar re-mapeo de zonas tras el trade — el mercado cambia
                 for a in ASSETS:
+                    watchlist.force_refresh(a)
                     try:
                         engine.force_rescan_zones(a, market_data)
                     except Exception:
                         pass
-                log("S/R actualizados tras entrada — buscando próximo setup...", "ZONE")
-
+                log("Zonas actualizadas post-trade — volviendo a vigilar...", "ZONE")
                 trade_executed_in_cycle = False
                 state["post_trade_phase"] = False
-                cycle_start_time = time.time()
-                time.sleep(4)
+                time.sleep(5)
                 continue
 
-            # ── Rotar activos buscando setup en cascada ───────────────────────
-            asset = ASSETS[asset_idx % len(ASSETS)]
-            asset_idx += 1
-            state["current_asset"] = asset
-            state["status"] = "ANALIZANDO"
+            # ── FASE 1: Actualizar mapa si hace >30 min + obtener precios ─────
+            for asset in ASSETS:
+                try:
+                    if watchlist.needs_refresh(asset):
+                        n = watchlist.refresh_zones(asset, market_data)
+                        bias = watchlist.get_h1_bias(asset)
+                        log(f"{asset}: mapa actualizado — {n} zonas | H1={bias}", "ZONE")
 
-            # ── Analizar con el motor inteligente (v5.0 incluye cascada) ──────
-            signal = engine.analyze(asset, market_data)
+                    # Precio actual: solo necesitamos las últimas 3 velas M1
+                    df_q = market_data.get_candles(asset, 60, 5)
+                    if df_q is not None and len(df_q) >= 2:
+                        price = float(df_q.iloc[-2]["close"])   # última vela cerrada
+                        watchlist.update_price(asset, price)
+                except Exception:
+                    pass
 
-            if signal:
+            state["watchlist_rows"] = watchlist.get_dashboard_rows(ASSETS)
+
+            # ── FASE 2: ¿Hay algún par en zona o acercándose? ─────────────────
+            active = watchlist.get_all_active(ASSETS)
+
+            if not active:
+                # Ningún par cerca de zona — heartbeat + info de distancias
+                state["status"] = "VIGILANDO"
+                state["watchlist_status"] = "VIGILANDO"
+                if state["cycle"] % 6 == 0:
+                    nearest_info = []
+                    for a in ASSETS:
+                        status_s, zone_n, dist_n = watchlist.get_status(a)
+                        if zone_n:
+                            nearest_info.append(
+                                f"{a[:6]}→{zone_n.origin_tf} {dist_n*100:.2f}%"
+                            )
+                    log(f"Vigilando | {' | '.join(nearest_info)}", "ZONE")
+                time.sleep(12)
+                continue
+
+            # ── FASE 3: Procesar pares activos ───────────────────────────────
+            at_zone_count = sum(
+                1 for _, z in active if z.proximity_status == "at_zone"
+            )
+            state["watchlist_status"] = "EN ZONA" if at_zone_count else "APROXIMANDO"
+
+            for asset, watched_zone in active:
+                if trade_executed_in_cycle:
+                    break
+
+                prox   = watched_zone.proximity_status
+                dist   = watched_zone.current_distance_pct
+                h1_bias = watchlist.get_h1_bias(asset)
+
+                state["current_asset"] = asset
+
+                if prox == "approaching":
+                    # Alertar una vez y esperar que llegue más cerca
+                    if not watched_zone.approach_alerted:
+                        log(
+                            f"◈ APROX {asset} → [{watched_zone.origin_tf}] "
+                            f"{watched_zone.zone_type[:4].upper()} {watched_zone.level:.5f} "
+                            f"dist={dist*100:.3f}% | H1={h1_bias}",
+                            "ZONE"
+                        )
+                        watched_zone.approach_alerted = True
+                    state["status"] = "VIGILANDO"
+                    continue
+
+                # ── prox == "at_zone" → activar análisis M1 completo ──────────
+                state["status"] = "ANALIZANDO"
+
+                if not watched_zone.at_zone_alerted:
+                    log(
+                        f"▶ EN ZONA [{watched_zone.origin_tf}] {asset} "
+                        f"{watched_zone.zone_type.upper()} {watched_zone.level:.5f} "
+                        f"| H1={h1_bias} | str={watched_zone.strength:.2f}",
+                        "SIGNAL"
+                    )
+                    watched_zone.at_zone_alerted = True
+
+                # Pasar contexto del watchlist al engine (jerarquía TF)
+                signal = engine.analyze(asset, market_data, fe={
+                    "watchlist_zone":   watched_zone,
+                    "h1_bias":          h1_bias,
+                    "zone_origin_tf":   watched_zone.origin_tf,
+                    "zone_importance":  watched_zone.importance,
+                })
+
+                if not signal:
+                    continue
+
                 state["last_signal"] = signal
-
-                # Guardar estado de cascada para el dashboard
                 if "cascade" in signal:
                     state["cascade_status"][asset] = signal["cascade"]
 
@@ -545,16 +669,16 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
 
                 if action == "TRADE" and confidence >= MIN_CONFIDENCE:
                     time_since = now - state["last_trade_time"]
-                    cooldown_needed = COOLDOWN_AFTER_LOSS if state["consecutive_losses"] > 0 else MIN_BETWEEN_TRADES
+                    cooldown_needed = (
+                        COOLDOWN_AFTER_LOSS if state["consecutive_losses"] > 0
+                        else MIN_BETWEEN_TRADES
+                    )
                     if time_since < cooldown_needed:
                         remaining = int(cooldown_needed - time_since)
                         log(f"Cooldown: {remaining}s más", "WAIT")
                     elif rm.is_stopped:
                         log(f"Risk Manager activo: {rm.stop_reason}", "WARN")
                     else:
-                        # ── Evaluación pre-trade obligatoria ─────────────────
-                        # Compara el nuevo setup contra el historial reciente
-                        # y contra "esperar algo mejor"
                         cascade_obj = engine._last_cascade_result.get(asset)
                         pre_decision = pre_eval.evaluate_entry(
                             last_trade=state.get("last_trade_record"),
@@ -564,22 +688,24 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                             recent_trades=state["trades"][-10:],
                         )
                         state["pre_trade_eval"] = pre_decision
-
-                        # Log de la evaluación
                         for reason in pre_decision.reasoning[-3:]:
                             log(f"Pre-eval: {reason}", "LEARN")
 
                         if pre_decision.should_enter:
                             amount = rm.calculate_position_size(confidence=confidence)
                             if amount > 0:
-                                log(f"Pre-eval: {pre_decision.suggestion} (score={pre_decision.new_setup_score:.0f})", "INFO")
-                                execute_trade(market_data, rm, signal, amount, learner, memory, evaluator)
+                                log(
+                                    f"Pre-eval: {pre_decision.suggestion} "
+                                    f"(score={pre_decision.new_setup_score:.0f})",
+                                    "INFO"
+                                )
+                                execute_trade(
+                                    market_data, rm, signal, amount,
+                                    learner, memory, evaluator
+                                )
                                 trade_executed_in_cycle = True
-                                # Solo una operación por ciclo — esperar evaluación
-                                log("Ciclo completado. Evaluando resultado antes de próxima entrada.", "LEARN")
+                                log("Una operación por ciclo — evaluando antes de continuar.", "LEARN")
                         else:
-                            # El pre-evaluador dice esperar, pero no descartamos la entrada
-                            # La guardamos como pendiente y seguimos buscando
                             pending = state["pending_entries"].get(asset, [])
                             pending.append({
                                 "signal": signal,
@@ -587,22 +713,24 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                                 "timestamp": now,
                                 "score": pre_decision.new_setup_score,
                             })
-                            # Mantener solo las 3 más recientes por activo
                             state["pending_entries"][asset] = pending[-3:]
                             log(f"Pre-eval: ESPERAR — {pre_decision.wait_reason[:70]}", "WAIT")
 
                 elif action == "WAIT":
                     reason = signal.get("reason", "")
-                    if reason and "cascada" in reason.lower():
-                        log(f"{asset} | {reason[:80]}", "ZONE")
-                    elif reason and "zona" in reason.lower():
+                    if reason and ("zona" in reason.lower() or "cascada" in reason.lower()
+                                   or "mecha" in reason.lower()):
                         log(f"{asset} | {reason[:80]}", "ZONE")
                     elif reason:
                         log(f"{asset} | {reason[:80]}", "WAIT")
                 else:
-                    log(f"{asset} | Score {score:.0f} | {signal.get('reason', '')[:70]}", "WAIT")
+                    log(f"{asset} | Score {score:.0f} | {signal.get('reason','')[:70]}", "WAIT")
 
-            time.sleep(6)
+            # Sleep adaptativo: monitoreo apretado cuando hay pares en zona
+            if at_zone_count > 0:
+                time.sleep(3)   # En zona — revisar cada 3s (cada ~3 velas M1)
+            else:
+                time.sleep(6)   # Aproximándose — revisión normal
 
         except KeyboardInterrupt:
             state["running"] = False

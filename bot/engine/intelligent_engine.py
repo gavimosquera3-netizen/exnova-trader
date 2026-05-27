@@ -383,7 +383,24 @@ class IntelligentEngine:
             pass
 
     def analyze(self, asset: str, market_data, fe=None) -> Optional[Dict]:
+        """
+        Motor de análisis v5.1 — Jerarquía estricta de timeframes.
+
+        Filosofía (binarias):
+          H1  → sesgo general (context only, not entry)
+          M15 → zonas estratégicas donde el precio debería reaccionar
+          M5  → confirma que el acercamiento es limpio y ordenado
+          M1  → ÚNICA vela que define la entrada (rechazo visible)
+
+        fe (feature extras) puede incluir:
+          watchlist_zone   → WatchedZone del par (del ZoneWatchlist)
+          h1_bias          → "up" / "down" / "neutral"
+          zone_origin_tf   → "H1" / "M15" / "M5"
+          zone_importance  → 1/2/3
+        """
         try:
+            fe = fe or {}
+
             # ── 1. Datos multi-timeframe ─────────────────────────────────────
             df_m1 = market_data.get_candles(asset, 60, 200)
             if df_m1 is None or len(df_m1) < 30:
@@ -408,12 +425,19 @@ class IntelligentEngine:
                 self._last_zone_scan[asset] = time.time()
 
             # ── 3. ¿Está el precio EN una zona fuerte? ───────────────────────
-            # Tolerancia 0.20% — lo suficientemente preciso sin ser demasiado estricto
-            min_zone_strength = self.learner.get_threshold("min_zone_strength", 0.35)
+            # Tolerancia ampliada a 0.30% — el watchlist ya confirmó proximidad
+            # La zona del watchlist tiene precedencia si viene de H1/M15
+            min_zone_strength = self.learner.get_threshold("min_zone_strength", 0.30)
             nearest_zone = self.memory.get_nearest_strong_zone(
-                asset, current_price, tolerance_pct=0.0020
+                asset, current_price, tolerance_pct=0.0030
             )
             zone_context_summary = self.memory.get_zone_context(asset, current_price)
+
+            # Contexto del watchlist (si fue activado por proximidad)
+            wl_zone       = fe.get("watchlist_zone")
+            h1_bias       = fe.get("h1_bias", "neutral")
+            zone_origin   = fe.get("zone_origin_tf", "M5")    # H1 > M15 > M5
+            zone_import   = int(fe.get("zone_importance", 1))  # 1/2/3
 
             if nearest_zone is None or nearest_zone.strength < min_zone_strength:
                 # Buscar la zona más cercana para informar al usuario
@@ -535,6 +559,10 @@ class IntelligentEngine:
                     )
 
             # ── 7. Condiciones para AdaptiveLearner ──────────────────────────
+            # M5 approach check — ¿el M5 se acercó limpiamente a la zona?
+            m5_approach = self._check_m5_approach(
+                df_m5, nearest_zone.level, nearest_zone.zone_type
+            )
             zone_ctx  = context.get("zone_context", {})
             momentum  = context.get("momentum", {})
             rsi       = momentum.get("rsi_m1", 50)
@@ -544,24 +572,39 @@ class IntelligentEngine:
 
             mtf_aligned = self._check_mtf_alignment(context, expected_dir if expected_dir != "NEUTRAL" else "CALL")
 
+            # ── Sesgo H1 alineado con la dirección esperada ───────────────
+            h1_call_aligned = h1_bias == "up"   and expected_dir == "CALL"
+            h1_put_aligned  = h1_bias == "down" and expected_dir == "PUT"
+            h1_aligned      = h1_call_aligned or h1_put_aligned
+            h1_counter      = (
+                (h1_bias == "up"   and expected_dir == "PUT") or
+                (h1_bias == "down" and expected_dir == "CALL")
+            )
+
             conditions = {
-                # Zona
+                # ── Zona ──────────────────────────────────────────────────────
                 "zone_strength_high":   nearest_zone.strength >= 0.70,
                 "zone_strength_medium": 0.45 <= nearest_zone.strength < 0.70,
                 "zone_multi_tf":        nearest_zone.touches >= 3,
                 "zone_touch_3plus":     nearest_zone.touches >= 2,
                 "zone_hold_rate_high":  nearest_zone.hold_rate >= 0.60,
-                # Tendencia
+                # Origen de la zona — cuanto más alto el TF, más fiable
+                "zone_from_h1":         zone_import >= 3,   # zona identificada en H1
+                "zone_from_m15":        zone_import >= 2,   # zona identificada en M15+
+                # ── Tendencia y sesgo ──────────────────────────────────────────
                 "trend_aligned":   zone_ctx.get("trend_aligned", False),
                 "trend_strong":    context.get("dominant_trend") in ("uptrend", "downtrend"),
                 "counter_trend":   not zone_ctx.get("trend_aligned", True),
-                # RSI
+                # H1 sesgo: el contexto de mayor TF confirma la dirección
+                "h1_bias_aligned":  h1_aligned,
+                "h1_bias_counter":  h1_counter,
+                # ── RSI ────────────────────────────────────────────────────────
                 "rsi_extreme":       rsi < 28 or rsi > 72,
                 "rsi_oversold_sold": rsi < 38 and expected_dir == "CALL",
                 "rsi_overbought":    rsi > 62 and expected_dir == "PUT",
                 "rsi_divergence":    (momentum.get("bullish_divergence") or
                                       momentum.get("bearish_divergence", False)),
-                # Patrones (detectados en vela CERRADA)
+                # ── Patrones (detectados en vela M1 CERRADA) ──────────────────
                 "pattern_pin_bar":       "pin_bar"   in pattern_name,
                 "pattern_engulfing":     "engulfing"  in pattern_name,
                 "pattern_hammer":        pattern_name in ("hammer", "shooting_star"),
@@ -569,10 +612,13 @@ class IntelligentEngine:
                 "pattern_morning_star":  "star"       in pattern_name,
                 "pattern_strong":        pattern.get("strength", 0) >= 0.75,
                 "has_any_pattern":       has_pattern,
-                # MACD
+                # ── MACD ───────────────────────────────────────────────────────
                 "macd_cross":        abs(momentum.get("macd_hist", 0)) > 1e-5,
                 "macd_hist_turning": momentum.get("macd_turning", False),
-                # Contexto y timing
+                # ── M5 approach — el acercamiento fue limpio y ordenado ────────
+                "m5_clean_approach": m5_approach.get("clean", True),
+                "m5_toward_zone":    m5_approach.get("direction") == "toward_zone",
+                # ── Contexto y timing M1 ──────────────────────────────────────
                 "approach_clean":   context.get("before_context", {}).get("approach", "") in
                                     ("falling_to_support", "rising_to_resistance"),
                 "mtf_aligned":      mtf_aligned,
@@ -641,22 +687,41 @@ class IntelligentEngine:
             if not timing["valid"]:
                 soft_penalties += 0.06
 
-            # ── Modificador de cascada (advisory) ────────────────────────────
-            # Bono si cascada alineada y tendencia avanzada → setup de alta calidad
-            # Penalización si cascada no alineada o dirección no confirmada
+            # ── Modificador de cascada + TF hierarchy (advisory) ─────────────
             cascade_modifier = 0.0
+
+            # Cascada H1→M15→M5→M1
             if cascade_result.cascade_aligned:
-                cascade_modifier += 0.08   # Bono por cascada alineada
+                cascade_modifier += 0.08
             if cascade_result.trend_advanced:
-                cascade_modifier += 0.06   # Bono por tendencia confirmada
+                cascade_modifier += 0.06
             if cascade_result.at_valid_sr:
-                cascade_modifier += 0.05   # Bono por precio en S/R válido
+                cascade_modifier += 0.05
             if cascade_result.liquidity_risk:
-                cascade_modifier -= 0.10   # Penalización por trampa de liquidez
+                cascade_modifier -= 0.10
             if not cascade_result.cascade_aligned:
-                cascade_modifier -= 0.06   # Penalización por desalineación
-            # La cascada puede sumar hasta +0.19 o restar hasta -0.16
-            cascade_modifier = max(-0.15, min(0.18, cascade_modifier))
+                cascade_modifier -= 0.06
+
+            # Origen de la zona: H1/M15 zones son más fiables en binarias
+            if zone_import >= 3:          # Zona identificada en H1
+                cascade_modifier += 0.08
+            elif zone_import == 2:        # Zona identificada en M15
+                cascade_modifier += 0.04
+
+            # Sesgo H1: si el TF mayor confirma la dirección, +bono; si va en contra, -penalización
+            if h1_aligned:
+                cascade_modifier += 0.06   # H1 confirma la dirección
+            elif h1_counter:
+                cascade_modifier -= 0.09   # Contra el sesgo H1 — evitar
+
+            # M5 approach: acercamiento limpio suma puntos
+            if m5_approach.get("direction") == "toward_zone":
+                cascade_modifier += 0.04
+            elif m5_approach.get("clean") is False:
+                cascade_modifier -= 0.05   # M5 sucio: rebotes recientes o zona rota
+
+            # Límite razonable
+            cascade_modifier = max(-0.18, min(0.26, cascade_modifier))
 
             adaptive_adjusted = max(0.0, adaptive_score - soft_penalties + cascade_modifier)
 
@@ -932,6 +997,56 @@ class IntelligentEngine:
                    if not v and weights.get(k, 1.0) > 0.8]
         missing.sort(key=lambda x: -x[1])
         return ", ".join(k for k, _ in missing[:n]) or "score_bajo"
+
+    def _check_m5_approach(self, df_m5, zone_level: float, zone_type: str) -> dict:
+        """
+        Verifica que el M5 se esté moviendo HACIA la zona de forma limpia.
+        En binarias el M5 muestra si el precio se acerca ordenadamente o si
+        ya rebotó y se va, lo que haría la entrada tardía o errónea.
+        """
+        if df_m5 is None or len(df_m5) < 5:
+            return {"clean": True, "direction": "unknown", "approach_pct": 0.0}
+        try:
+            closes = [float(df_m5.iloc[i]["close"]) for i in range(-6, 0)]
+            highs  = [float(df_m5.iloc[i]["high"])  for i in range(-6, 0)]
+            lows   = [float(df_m5.iloc[i]["low"])   for i in range(-6, 0)]
+
+            # Distancia al inicio vs al final de la ventana
+            dist_start = abs(closes[0] - zone_level) / max(zone_level, 1e-8)
+            dist_end   = abs(closes[-2] - zone_level) / max(zone_level, 1e-8)  # última cerrada
+            approach_pct = (dist_start - dist_end) / max(dist_start, 1e-8)
+
+            if approach_pct > 0.12:
+                direction = "toward_zone"
+                clean = True
+            elif approach_pct < -0.10:
+                direction = "away_from_zone"
+                clean = False
+            else:
+                direction = "lateral"
+                clean = True  # Lateral en zona es normal — consolida antes de salir
+
+            # Penalizar si el precio ya atravesó la zona (ruptura reciente)
+            zone_breaks = 0
+            for i in range(1, 5):
+                if zone_type == "support":
+                    if closes[i] < zone_level * 0.9994:   # cerró debajo del soporte
+                        zone_breaks += 1
+                else:
+                    if closes[i] > zone_level * 1.0006:   # cerró encima de la resistencia
+                        zone_breaks += 1
+
+            if zone_breaks >= 2:
+                clean = False   # Zona rota repetidamente → no es setup válido
+
+            return {
+                "clean": clean,
+                "direction": direction,
+                "approach_pct": approach_pct,
+                "zone_breaks": zone_breaks,
+            }
+        except Exception:
+            return {"clean": True, "direction": "unknown", "approach_pct": 0.0}
 
     def _wait(self, reason: str, asset: str,
                context: Dict = None, zone=None, extra: Dict = None) -> Dict:
