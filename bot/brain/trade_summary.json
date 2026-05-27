@@ -1,11 +1,12 @@
 {
-  "total": 2,
+  "total": 3,
   "wins": 0,
-  "losses": 2,
+  "losses": 3,
   "total_pnl": -10.0,
   "loss_causes": {
     "zona demasiado débil — precio la rompió ": 1,
-    "no_rejection_wick": 1
+    "no_rejection_wick": 1,
+    "en contra de la tendencia dominante": 1
   },
   "last_10": [
     {
@@ -21,6 +22,13 @@
       "asset": "EURJPY-OTC",
       "dir": "CALL",
       "cause": "LOSS: no_rejection_wick"
+    },
+    {
+      "result": "DRAW",
+      "pnl": 0.0,
+      "asset": "GBPUSD-OTC",
+      "dir": "CALL",
+      "cause": "DRAW: en contra de la tendencia dominante"
     }
   ],
   "win_rate_pct": 0.0
