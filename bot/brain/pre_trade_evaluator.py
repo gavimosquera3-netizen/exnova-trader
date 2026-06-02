@@ -10,6 +10,8 @@ import time
 from typing import Dict, Optional, List
 from dataclasses import dataclass
 
+from brain.market_intelligence import get_market_intelligence, MarketIntelligence
+
 
 @dataclass
 class PreTradeDecision:
@@ -92,6 +94,25 @@ class PreTradeEvaluator:
             quality_vs_prev = "PEOR"
             reasoning.append(f"Setup PEOR que el promedio ({new_setup_score:.0f} vs {avg_recent_score:.0f})")
             wait_for_better = True
+
+        # ── 4b. Market Intelligence ──────────────────────────────────────────
+        m_intel = get_market_intelligence()
+        session = MarketIntelligence.get_current_session()
+        reasoning.append(f"Sesión actual: {session.upper()}")
+
+        mi_skip, mi_reason = m_intel.should_skip_trade(
+            asset=new_signal.get("asset", ""),
+            confidence=new_signal.get("confidence", 0.5),
+            direction=new_signal.get("signal", "CALL"),
+            expiration_sec=new_signal.get("expiration", 60)
+        )
+        if mi_skip:
+            reasoning.append(f"⚠ MI: {mi_reason}")
+            wait_for_better = True
+
+        trap_warnings = m_intel.get_trap_warnings(new_signal.get("asset", ""))
+        for tw in trap_warnings:
+            reasoning.append(f"⚠ {tw}")
 
         # ── 5. Evaluación de cascada ──────────────────────────────────────────
         if cascade:

@@ -9,6 +9,56 @@ load_dotenv()
 class Config:
     """Clase de configuración centralizada"""
     
+    _json_config = None
+
+    @classmethod
+    def _load_json(cls):
+        if cls._json_config is not None:
+            return
+        import json
+        bot_dir = os.path.dirname(os.path.abspath(__file__))
+        json_path = os.path.join(bot_dir, "bot_config.json")
+        if os.path.exists(json_path):
+            try:
+                with open(json_path) as f:
+                    cls._json_config = json.load(f)
+            except Exception:
+                cls._json_config = {}
+        else:
+            cls._json_config = {}
+
+    @classmethod
+    def get(cls, key, default=None):
+        """Busca en bot_config.json primero, luego en os.environ."""
+        cls._load_json()
+        # Mapeo de claves de main.py a rutas en el JSON
+        mapping = {
+            "ASSETS": ("assets",),
+            "INITIAL_BALANCE": ("backtest_settings", "initial_balance"),
+            "MIN_CONFIDENCE": ("limits", "min_confidence"),
+            "TRADE_AMOUNT_PCT": ("risk", "position_size_pct"),
+            "COOLDOWN_AFTER_LOSS": ("limits", "cooldown_after_loss"),
+            "MIN_BETWEEN_TRADES": ("limits", "min_between_trades"),
+            "MAX_CONSEC_LOSSES": ("limits", "stop_after_consecutive_losses"),
+            "MAX_TRADES_PER_HOUR": ("limits", "max_trades_per_hour"),
+        }
+        path = mapping.get(key)
+        if path:
+            val = cls._json_config
+            try:
+                for p in path:
+                    val = val.get(p, {})
+                if val != {} and val is not None:
+                    return val
+            except Exception:
+                pass
+        # Fallback a variable de entorno
+        env_key = key
+        env_val = os.getenv(env_key)
+        if env_val is not None:
+            return env_val
+        return default
+    
     # ============= BROKER =============
     BROKER_NAME = os.getenv("BROKER_NAME", "exnova")
     ACCOUNT_TYPE = os.getenv("ACCOUNT_TYPE", "PRACTICE")
@@ -59,26 +109,20 @@ class Config:
     
     # ============= AI/LLM =============
     USE_LLM = os.getenv("USE_LLM", "True").lower() == "true"
-    USE_GROQ = os.getenv("USE_GROQ", "False").lower() == "true"
-    USE_OLLAMA = os.getenv("USE_OLLAMA", "true").lower() == "true"
     
-    # Soporte para múltiples llaves de Groq (fallback automático)
-    GROQ_API_KEYS = [
-        os.getenv("VITE_GROQ_API_KEY", ""),
-        os.getenv("VITE_GROQ_API_KEY_2", ""),
-        os.getenv("VITE_GROQ_API_KEY_3", ""),
-        os.getenv("VITE_GROQ_API_KEY_4", "")
-    ]
-    # Filtrar llaves vacías
-    GROQ_API_KEYS = [key for key in GROQ_API_KEYS if key.strip()]
-    GROQ_API_KEY = GROQ_API_KEYS[0] if GROQ_API_KEYS else ""
+    # OpenRouter (IA principal - modelos gratuitos)
+    OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+    OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemini-2.0-flash-exp:free")
     
-    # Configuración Ollama actualizada
-    OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "kimi-k2.5:cloud")
-    OLLAMA_MODEL_FAST = "phi3:mini"  # Modelo ultra-liviano como alternativa
-    OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "https://n8n-ollama.ginee6.easypanel.host")
-    OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/generate"
-    OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120000")) / 1000  # Convertir a segundos
+    # NVIDIA NIM (API directa)
+    NVIDIA_NIM_BRIDGE_URL = os.getenv("NVIDIA_NIM_BRIDGE_URL", "https://integrate.api.nvidia.com/v1")
+    NVIDIA_NIM_BRIDGE_API_KEY = os.getenv("NVIDIA_NIM_BRIDGE_API_KEY", "")
+    NVIDIA_NIM_BRIDGE_MODEL = os.getenv("NVIDIA_NIM_BRIDGE_MODEL", "meta/llama-3.1-8b-instruct")
+    
+    # GitHub Models (Azure AI Inference)
+    GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+    GITHUB_MODEL = os.getenv("GITHUB_MODEL", "gpt-4o")
+    GITHUB_MODEL_CLAUDE = os.getenv("GITHUB_MODEL_CLAUDE", "claude-sonnet-4-20250514")
     
     # ============= BACKEND (para GUI remota) =============
     BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
@@ -108,12 +152,14 @@ TRADING_END_HOUR = Config.TRADING_END_HOUR
 TRADING_END_MINUTE = Config.TRADING_END_MINUTE
 MIN_VOLATILITY_TO_START = Config.MIN_VOLATILITY_TO_START
 USE_LLM = Config.USE_LLM
-USE_GROQ = Config.USE_GROQ
-GROQ_API_KEY = Config.GROQ_API_KEY
-OLLAMA_MODEL = Config.OLLAMA_MODEL
-OLLAMA_MODEL_FAST = Config.OLLAMA_MODEL_FAST
-OLLAMA_BASE_URL = Config.OLLAMA_BASE_URL
-OLLAMA_URL = Config.OLLAMA_URL
+OPENROUTER_API_KEY = Config.OPENROUTER_API_KEY
+OPENROUTER_MODEL = Config.OPENROUTER_MODEL
+NVIDIA_NIM_BRIDGE_URL = Config.NVIDIA_NIM_BRIDGE_URL
+NVIDIA_NIM_BRIDGE_API_KEY = Config.NVIDIA_NIM_BRIDGE_API_KEY
+NVIDIA_NIM_BRIDGE_MODEL = Config.NVIDIA_NIM_BRIDGE_MODEL
+GITHUB_TOKEN = Config.GITHUB_TOKEN
+GITHUB_MODEL = Config.GITHUB_MODEL
+GITHUB_MODEL_CLAUDE = Config.GITHUB_MODEL_CLAUDE
 BACKEND_URL = Config.BACKEND_URL
 DATA_DIR = Config.DATA_DIR
 MODELS_DIR = Config.MODELS_DIR

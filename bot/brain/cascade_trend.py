@@ -109,17 +109,18 @@ class CascadeTrendAnalyzer:
         cascade_aligned = (h1_ok or m15_ok) and alignment_score >= 0.50
 
         # ── Verificar si la tendencia ha avanzado (no es inicio fresco) ──────
-        # La tendencia debe llevar al menos 3 períodos activa en M15 o M5
+        # La tendencia debe llevar al menos 5 períodos activa en M15 o M5
+        # para evitar falsas señales en pullbacks dentro de una tendencia mayor
         advancement_bars = 0
         trend_advanced   = False
         
-        if m15_level and m15_level.candles_in_trend >= 3:
+        if m15_level and m15_level.candles_in_trend >= 5 and m15_level.strength >= 0.25:
             advancement_bars = m15_level.candles_in_trend
             trend_advanced   = True
-        elif m5_level and m5_level.candles_in_trend >= 4:
+        elif m5_level and m5_level.candles_in_trend >= 6 and m5_level.strength >= 0.25:
             advancement_bars = m5_level.candles_in_trend
             trend_advanced   = True
-        elif m1_level and m1_level.candles_in_trend >= 5:
+        elif m1_level and m1_level.candles_in_trend >= 8:
             advancement_bars = m1_level.candles_in_trend
             trend_advanced   = True
 

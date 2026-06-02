@@ -20,6 +20,7 @@ import time
 import os
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
+from brain.zone_detector import ZoneDetector
 
 
 # ── Umbrales de proximidad ─────────────────────────────────────────────────────
@@ -68,7 +69,7 @@ class ZoneWatchlist:
     • Dirección del H1 se almacena para filtrar entradas.
     """
 
-    REFRESH_INTERVAL = 1800   # 30 minutos
+    REFRESH_INTERVAL = 300   # 5 minutos (reducido de 30 para detectar cambios de estructura)
 
     def __init__(self):
         self._zones: Dict[str, List[WatchedZone]] = {}
@@ -91,7 +92,6 @@ class ZoneWatchlist:
         También calcula el sesgo H1.
         Retorna cuántas zonas se mapearon.
         """
-        from brain.zone_detector import ZoneDetector
         detector = ZoneDetector()
 
         try:
@@ -236,6 +236,10 @@ class ZoneWatchlist:
         ))
         return result
 
+    def get_zone_count(self, asset: str) -> int:
+        """Retorna la cantidad total de zonas para un par."""
+        return len(self._zones.get(asset, []))
+
     def get_dashboard_rows(self, assets: List[str]) -> List[dict]:
         """Filas para el panel de vigilancia del dashboard."""
         rows = []
@@ -300,6 +304,46 @@ class ZoneWatchlist:
             ema.append(p * k + ema[-1] * (1 - k))
         return ema
 
+    # ── Validación Dinámica de Zonas (v5.2) ────────────────────────────────────
+
+    def is_zone_still_valid(self, zone: WatchedZone, current_price: float) -> bool:
+        if time.time() - zone.first_added > 1500:
+            return False
+        if zone.zone_type == "support" and current_price < zone.level * 0.9998:
+            return False
+        if zone.zone_type == "resistance" and current_price > zone.level * 1.0002:
+            return False
+        current_bias = self._h1_bias.get(zone.asset, "neutral")
+        if zone.origin_tf == "H1" and current_bias != "neutral":
+            if zone.zone_type == "support" and current_bias == "up":
+                return False
+            if zone.zone_type == "resistance" and current_bias == "down":
+                return False
+        return True
+
+    def filter_valid_zones(self, asset: str, current_price: float) -> List[WatchedZone]:
+        valid = [z for z in self._zones.get(asset, [])
+                 if self.is_zone_still_valid(z, current_price)]
+        self._zones[asset] = valid
+        return valid
+
+    def detect_zone_breakout(self, asset: str, current_price: float) -> bool:
+        zones_copy = list(self._zones.get(asset, []))
+        for zone in zones_copy:
+            if zone.zone_type == "support" and current_price < zone.level * 0.9995:
+                self._zones[asset] = [
+                    z for z in self._zones[asset]
+                    if not (z.zone_type == "support" and z.level <= zone.level)
+                ]
+                return True
+            elif zone.zone_type == "resistance" and current_price > zone.level * 1.0005:
+                self._zones[asset] = [
+                    z for z in self._zones[asset]
+                    if not (z.zone_type == "resistance" and z.level >= zone.level)
+                ]
+                return True
+        return False
+
 
 # ── Singleton ──────────────────────────────────────────────────────────────────
 _watchlist: Optional[ZoneWatchlist] = None
@@ -310,3 +354,5 @@ def get_zone_watchlist() -> ZoneWatchlist:
     if _watchlist is None:
         _watchlist = ZoneWatchlist()
     return _watchlist
+
+

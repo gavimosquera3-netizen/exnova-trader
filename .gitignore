@@ -47,3 +47,27 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Bot - datos de aprendizaje (se regeneran)
+bot/data/
+bot/models/
+bot/logs/
+
+# Bot - logs y estado
+bot/bot_output.log
+bot/*.log
+bot_status.json
+bot/brain/adaptive_state.json
+bot/brain/trade_log.jsonl
+bot/brain/trade_summary.json
+bot/brain/learning_state.json
+
+# Env (contiene credenciales)
+.env
+.env.local

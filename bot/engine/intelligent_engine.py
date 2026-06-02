@@ -13,12 +13,16 @@ import numpy as np
 import pandas as pd
 from typing import Dict, Optional, List, Tuple
 
+from config import Config
 from brain.market_memory import get_market_memory
 from brain.zone_detector import ZoneDetector
 from brain.context_analyzer import ContextAnalyzer
 from brain.adaptive_learner import get_adaptive_learner
 from brain.market_ai import MarketAI
 from brain.cascade_trend import CascadeTrendAnalyzer
+from brain.candle_watcher import get_candle_watcher
+from brain.reasoning_engine import get_reasoning_engine
+from brain.market_intelligence import MarketIntelligence
 
 
 # ─── Diagnóstico de entrada prematura ────────────────────────────────────────
@@ -321,10 +325,10 @@ class EntryTimingValidator:
                 upper_wick -= max(float(signal_candle["open"]), float(signal_candle["close"]))
                 wick_pct = upper_wick / rng
 
-        if wick_pct < 0.20:
+        if wick_pct < 0.12:
             return {
                 "valid": False,
-                "reason": f"Sin rechazo visible en la zona (mecha={wick_pct:.1%}, necesita ≥20%)",
+                "reason": f"Sin rechazo visible en la zona (mecha={wick_pct:.1%}, necesita ≥12%)",
                 "issue": "no_rejection_wick",
             }
 
@@ -363,6 +367,7 @@ class IntelligentEngine:
         self.timing_validator = EntryTimingValidator()
         self.market_ai        = MarketAI()
         self.cascade          = CascadeTrendAnalyzer()
+        self.reasoning_engine = get_reasoning_engine()
         self._last_zone_scan: Dict[str, float] = {}
         self._zone_scan_interval = 300
         self._last_cascade_result: Dict[str, object] = {}
@@ -373,7 +378,7 @@ class IntelligentEngine:
             df_m1  = market_data.get_candles(asset, 60, 200)
             df_m5  = market_data.get_candles(asset, 300, 120)
             df_m15 = market_data.get_candles(asset, 900, 60)
-            df_h1  = market_data.get_candles(asset, 3600, 30)
+            df_h1  = market_data.get_candles(asset, 3600, 80)
             if df_m5 is not None and len(df_m5) >= 20:
                 self._rescan_zones(asset, df_m5, df_m15, df_h1)
             # Resetear tiempo de último escaneo para forzar re-análisis completo
@@ -400,6 +405,7 @@ class IntelligentEngine:
         """
         try:
             fe = fe or {}
+            candle_watcher = get_candle_watcher()
 
             # ── 1. Datos multi-timeframe ─────────────────────────────────────
             df_m1 = market_data.get_candles(asset, 60, 200)
@@ -408,7 +414,7 @@ class IntelligentEngine:
 
             df_m5  = market_data.get_candles(asset, 300, 120)
             df_m15 = market_data.get_candles(asset, 900, 60)
-            df_h1  = market_data.get_candles(asset, 3600, 30)
+            df_h1  = market_data.get_candles(asset, 3600, 80)
 
             if df_m5 is None or len(df_m5) < 20:
                 return self._wait("Datos M5 insuficientes", asset)
@@ -440,6 +446,9 @@ class IntelligentEngine:
             zone_import   = int(fe.get("zone_importance", 1))  # 1/2/3
 
             if nearest_zone is None or nearest_zone.strength < min_zone_strength:
+                # Si el watcher estaba activo, lo detenemos — nos fuimos de zona
+                if candle_watcher.is_watching(asset):
+                    candle_watcher.stop_watching(asset)
                 # Buscar la zona más cercana para informar al usuario
                 any_zone = self.memory.get_nearest_strong_zone(asset, current_price, tolerance_pct=0.01)
                 dist_str = ""
@@ -468,6 +477,16 @@ class IntelligentEngine:
             )
             expected_dir = context.get("expected_direction", "NEUTRAL")
             phase = context.get("market_phase", "unknown")
+
+            # ── Iniciar/Actualizar CandleWatcher ────────────────────────────
+            if not candle_watcher.is_watching(asset):
+                candle_watcher.start_watching(
+                    asset,
+                    nearest_zone.level,
+                    nearest_zone.zone_type,
+                    expected_dir if expected_dir != "NEUTRAL" else "CALL"
+                )
+            watcher_verdict = candle_watcher.update(asset, market_data)
 
             if phase == "dead":
                 return self._wait("Mercado muerto — sin volatilidad", asset, context=context)
@@ -539,16 +558,12 @@ class IntelligentEngine:
             if not timing_valid:
                 wick_actual = timing.get("rejection_wick_pct", 0.0)
                 if timing_issue == "no_rejection_wick":
-                    # Bloqueo real — esperar mecha de rechazo
-                    # Única excepción: zona muy fuerte (≥0.90) en primer contacto
-                    # Y la IA dice EXCELENTE (ai_score ≥ 80) → bypass con log
-                    # Para saberlo necesitamos la IA; aquí hacemos bloqueo preventivo
-                    # salvo zona first-touch con fuerza extrema
-                    first_touch = nearest_zone.touches <= 2
-                    if nearest_zone.strength < 0.92 or not first_touch:
+                    # ⚠️ RELAJADO: solo bloquear si mecha < 12% y zona débil
+                    # Zonas fuertes (≥0.70) pueden operar sin mecha — el precio respetará
+                    if wick_actual < 0.12 and nearest_zone.strength < 0.70:
                         return self._wait(
-                            f"Sin mecha de rechazo en zona (mecha={wick_actual:.1%} < {min_wick:.0%} mínimo) "
-                            f"— esperando confirmación de reversión",
+                            f"Sin mecha de rechazo en zona (mecha={wick_actual:.1%} < 12%) "
+                            f"y zona débil ({nearest_zone.strength:.2f}) — esperando confirmación",
                             asset, context=context,
                             extra={"timing_issue": timing_issue, "wick_pct": wick_actual}
                         )
@@ -631,6 +646,7 @@ class IntelligentEngine:
 
             # ── 8. MarketAI — análisis inteligente holístico ──────────────────
             # La IA razona sobre el setup completo como un trader experto
+            ai_verdict = None
             try:
                 ai_verdict = self.market_ai.analyze(
                     df_m1=df_m1, df_m5=df_m5, df_m15=df_m15, df_h1=df_h1,
@@ -672,6 +688,9 @@ class IntelligentEngine:
                 ai_label = "NORMAL"; ai_narrative = f"IA no disponible: {ai_err}"
                 ai_should = True
 
+            # Evitar NameError si ai_verdict nunca se asignó
+            ai_evidence_for = getattr(ai_verdict, 'evidence_for', []) if ai_verdict else []
+
             # ── 9. Puntuación combinada (AdaptiveLearner + IA + Cascada) ─────────
             adaptive_score, breakdown = self.learner.score_conditions(conditions)
             min_score = self.learner.get_min_score()
@@ -710,9 +729,9 @@ class IntelligentEngine:
 
             # Sesgo H1: si el TF mayor confirma la dirección, +bono; si va en contra, -penalización
             if h1_aligned:
-                cascade_modifier += 0.06   # H1 confirma la dirección
+                cascade_modifier += 0.08   # H1 confirma la dirección
             elif h1_counter:
-                cascade_modifier -= 0.09   # Contra el sesgo H1 — evitar
+                cascade_modifier -= 0.15   # Contra el sesgo H1 — fuerte penalización
 
             # M5 approach: acercamiento limpio suma puntos
             if m5_approach.get("direction") == "toward_zone":
@@ -729,26 +748,128 @@ class IntelligentEngine:
             ai_normalized = ai_score / 100.0
             final_score = adaptive_adjusted * 0.50 + ai_normalized * 0.50
 
+            # ── LLM Reasoning: pensar antes de actuar ─────────────────────────
+            reasoning = None
+            if Config.USE_LLM:
+                try:
+                    zone_str = (
+                        f"level={nearest_zone.level:.5f} strength={nearest_zone.strength:.2f} "
+                        f"touches={nearest_zone.touches} hold_rate={nearest_zone.hold_rate:.2f} "
+                        f"type={nearest_zone.zone_type} import={zone_import}"
+                    )
+                    cascade_str = (
+                        f"aligned={cascade_result.cascade_aligned} "
+                        f"direction={cascade_result.direction} "
+                        f"h1={cascade_result.h1_trend} m15={cascade_result.m15_trend} "
+                        f"m5={cascade_result.m5_trend} score={cascade_result.alignment_score:.2f} "
+                        f"advanced={cascade_result.trend_advanced} at_sr={cascade_result.at_valid_sr}"
+                    )
+                    ctx_str = (
+                        f"expected_dir={expected_dir} phase={phase} "
+                        f"dominant_trend={context.get('dominant_trend','?')} "
+                        f"setup_quality={context.get('setup_quality',0):.2f} "
+                        f"momentum_rsi={context.get('momentum',{}).get('rsi_m1',50)} "
+                        f"market_phase={context.get('market_phase','?')}"
+                    )
+
+                    close = float(df_m1.iloc[-2]["close"]) if df_m1 is not None and len(df_m1) >= 2 else 0
+                    open_ = float(df_m1.iloc[-2]["open"]) if df_m1 is not None and len(df_m1) >= 2 else 0
+                    high = float(df_m1.iloc[-2]["high"]) if df_m1 is not None and len(df_m1) >= 2 else 0
+                    low = float(df_m1.iloc[-2]["low"]) if df_m1 is not None and len(df_m1) >= 2 else 0
+                    wv_sig = " | ".join(watcher_verdict.signals[:3]) if watcher_verdict.signals else watcher_verdict.verdict_type
+
+                    candle_data = f"close={close:.5f} open={open_:.5f} high={high:.5f} low={low:.5f} watcher={wv_sig}"
+                    extra_m1 = ""
+                    try:
+                        last_5 = df_m1.tail(6).head(5)
+                        rows = []
+                        for _, r in last_5.iterrows():
+                            rows.append(f"o={float(r['open']):.5f} h={float(r['high']):.5f} l={float(r['low']):.5f} c={float(r['close']):.5f}")
+                        extra_m1 = " | ".join(rows)
+                    except Exception:
+                        pass
+
+                    reasoning = self.reasoning_engine.reason(
+                        asset=asset, current_price=current_price,
+                        zone_data=zone_str, cascade_data=cascade_str,
+                        context_data=ctx_str, candle_summary=candle_data,
+                        extra_m1_data=extra_m1,
+                        cache_key=f"{asset}_{int(current_price*100000)}_{int(time.time())//30}"
+                    )
+
+                    if reasoning.should_skip:
+                        self.reasoning_engine.clear_cache()
+                        return self._wait(
+                            f"LLM: {reasoning.reasoning_steps[0] if reasoning.reasoning_steps else 'SKIP'}",
+                            asset, context=context, zone=nearest_zone
+                        )
+                    if not reasoning.should_trade and reasoning.conviction < 30:
+                        return self._wait(
+                            f"LLM: {reasoning.market_narrative[:120]} (conv:{reasoning.conviction}%)",
+                            asset, context=context, zone=nearest_zone
+                        )
+
+                    # Si el LLM recomienda una direccion distinta con alta conviccion, override
+                    llm_dir = reasoning.direction
+                    if llm_dir in ("CALL", "PUT") and reasoning.conviction >= 60:
+                        if llm_dir != expected_dir:
+                            expected_dir = llm_dir
+                            context["expected_direction"] = llm_dir
+                except Exception as e:
+                    pass
+
+            # ── Bloqueo contra contra-tendencia ─────────────────────────────
+            # Operar contra el sesgo H1 es la causa #1 de pérdidas en binarias.
+            # Solo permitir si la zona es MUY fuerte (≥0.85) Y la IA dice EXCELENTE.
+            if h1_counter:
+                if nearest_zone.strength < 0.85 or ai_label != "EXCELENTE":
+                    h1_word = "alcista" if h1_bias == "up" else "bajista"
+                    return self._wait(
+                        f"Contra-tendencia H1 ({h1_word}) str={nearest_zone.strength:.2f} ia={ai_label} — "
+                        f"evitando (necesita str≥0.85 + IA EXCELENTE)",
+                        asset, context=context, zone=nearest_zone
+                    )
+
             # ── 10. Decisión final ────────────────────────────────────────────
-            # Umbral dinámico: si la IA dice EXCELENTE o BUENO, bajar el mínimo
+            # Umbral dinámico RELAJADO: más oportunidades
             effective_min = min_score
             if ai_label in ("EXCELENTE", "BUENO"):
-                effective_min = max(0.35, min_score - 0.08)
+                effective_min = max(0.30, min_score - 0.12)
             elif ai_label == "MODERADO":
-                effective_min = min_score
+                effective_min = max(0.32, min_score - 0.06)
             elif ai_label in ("DÉBIL",):
-                effective_min = min(min_score + 0.05, 0.75)
+                effective_min = max(0.35, min_score - 0.02)
             # Cascada alineada y avanzada → bajar mínimo adicional (setup de calidad)
             if cascade_result.cascade_aligned and cascade_result.trend_advanced:
-                effective_min = max(0.32, effective_min - 0.05)
+                effective_min = max(0.28, effective_min - 0.06)
 
             # Si la IA dice "debe operar" y el score combinado es razonable, proceder
-            if final_score >= effective_min or (ai_should and final_score >= 0.38):
+            if final_score >= effective_min or (ai_should and final_score >= 0.30):
+
+                # ── CandleWatcher: verificar que la vela confirma ────────────
+                wv = watcher_verdict
+                if wv.verdict_type == "abort":
+                    return self._wait(
+                        f"Watcher: {wv.reason} | {' '.join(wv.risk_flags)}",
+                        asset, context=context, zone=nearest_zone
+                    )
+                if wv.verdict_type == "watching":
+                    wv_reason = wv.reason
+                    if wv.watch_time_seconds >= 8:
+                        return self._wait(
+                            f"Watcher: {wv_reason} | {' '.join(wv.signals[:2])}",
+                            asset, context=context, zone=nearest_zone
+                        )
+
                 confidence = self._calculate_confidence(
                     final_score, nearest_zone, context, pattern, timing
                 )
                 # Mezclar confianza con la de la IA
                 confidence = confidence * 0.6 + ai_conf * 0.4
+
+                # Si el watcher detectó fakeout, aumentar confianza
+                if wv.verdict_type == "enter" and "fakeout" in " ".join(wv.signals).lower():
+                    confidence = min(0.95, confidence * 1.12)
 
                 exp_info = self._adaptive_expiration(
                     context, pattern, zone=nearest_zone, conditions=conditions
@@ -759,6 +880,9 @@ class IntelligentEngine:
                     "m15": cascade_result.m15_trend,
                     "m5": cascade_result.m5_trend,
                     "m1": cascade_result.m1_trend,
+                    "watcher_signals": wv.signals[:3] if wv.signals else [],
+                    "watcher_candles": wv.candle_count,
+                    "watcher_seconds": round(wv.watch_time_seconds, 1),
                     "aligned": cascade_result.cascade_aligned,
                     "alignment_score": cascade_result.alignment_score,
                     "advanced": cascade_result.trend_advanced,
@@ -775,6 +899,7 @@ class IntelligentEngine:
                     "signal": expected_dir,
                     "score": final_score * 100,
                     "confidence": min(0.95, confidence),
+                    "market_session": MarketIntelligence.get_current_session(),
                     "expiration": exp_info["seconds"],
                     "expiration_minutes": exp_info["minutes"],
                     "expiration_label": exp_info["label"],
@@ -801,8 +926,12 @@ class IntelligentEngine:
                     "ai_score": ai_score,
                     "ai_label": ai_label,
                     "ai_narrative": ai_narrative,
-                    "ai_evidence_for": ai_verdict.evidence_for if 'ai_verdict' in dir() else [],
+                    "ai_evidence_for": ai_evidence_for,
                     "cascade": cascade_dict,
+                    "watcher_verdict": wv.verdict_type if wv else "none",
+                    "watcher_signals": wv.signals[:3] if wv and wv.signals else [],
+                    "watcher_entry_zone_pct": wv.entry_zone_pct if wv else 0.0,
+                    "reasoning": reasoning.to_dict() if reasoning else None,
                 }
             else:
                 top_missing = self._top_missing(conditions, self.learner.weights)
@@ -821,6 +950,7 @@ class IntelligentEngine:
                     "ai_score": ai_score,
                     "ai_label": ai_label,
                     "ai_narrative": ai_narrative,
+                    "reasoning": reasoning.to_dict() if reasoning else None,
                 }
 
         except Exception as e:

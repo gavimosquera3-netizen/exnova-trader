@@ -11,6 +11,19 @@ from collections import deque
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# Forzar UTF-8 en stdout/stderr para evitar errores con caracteres Unicode en Windows
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    try:
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    os.environ["PYTHONIOENCODING"] = "utf-8"
+    os.environ["PYTHONUTF8"] = "1"
+
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -31,9 +44,10 @@ from brain.trade_evaluator import TradeEvaluator
 from brain.pre_trade_evaluator import PreTradeEvaluator
 from brain.trade_logger import log_trade as tlog
 from brain.zone_watchlist import get_zone_watchlist
+from brain.market_intelligence import get_market_intelligence, MarketIntelligence
 from engine.intelligent_engine import IntelligentEngine
 
-console = Console()
+console = Console(force_terminal=True) if sys.platform == "win32" else Console()
 
 # ─── Estado global ───────────────────────────────────────────────────────────
 state = {
@@ -72,13 +86,18 @@ state = {
     "watchlist_status": "MAPEANDO",  # estado global del watchlist
 }
 
-ASSETS = ["EURUSD-OTC", "GBPUSD-OTC", "AUDUSD-OTC", "EURJPY-OTC"]
-INITIAL_BALANCE    = 10_000.0
-MIN_CONFIDENCE     = 0.60
-TRADE_AMOUNT_PCT   = 0.02
-COOLDOWN_AFTER_LOSS = 90
-MIN_BETWEEN_TRADES  = 45
-MAX_CONSEC_LOSSES   = 4
+_raw_assets = Config.get("ASSETS", ["EURUSD", "GBPUSD", "AUDUSD", "EURJPY"])
+_raw_assets = _raw_assets if isinstance(_raw_assets, list) else [_raw_assets]
+ASSETS = [a.replace("/", "") for a in (_raw_assets or []) if a.strip()]
+if not ASSETS:
+    ASSETS = ["EURUSD", "GBPUSD", "AUDUSD", "EURJPY"]
+
+INITIAL_BALANCE    = float(Config.get("INITIAL_BALANCE", 10_000.0))
+MIN_CONFIDENCE     = float(Config.get("MIN_CONFIDENCE", 0.75))
+TRADE_AMOUNT_PCT   = float(Config.get("TRADE_AMOUNT_PCT", 0.02))
+COOLDOWN_AFTER_LOSS = int(Config.get("COOLDOWN_AFTER_LOSS", 180))
+MIN_BETWEEN_TRADES  = int(Config.get("MIN_BETWEEN_TRADES", 90))
+MAX_CONSEC_LOSSES   = int(Config.get("MAX_CONSEC_LOSSES", 6))
 
 
 # ─── Logging ─────────────────────────────────────────────────────────────────
@@ -294,6 +313,7 @@ def make_trades_table() -> Panel:
 
 def make_learning_panel() -> Panel:
     learner = get_adaptive_learner()
+    m_intel = get_market_intelligence()
     grid = Table.grid(expand=True, padding=(0,1))
     grid.add_column(justify="left")
     grid.add_column(justify="right")
@@ -364,8 +384,30 @@ def make_learning_panel() -> Panel:
                      f"[{'green' if cwr>=0.6 else 'yellow'}]{cwr:.0%}[/]")
 
     grid.add_row("", "")
+    # ── Market Intelligence ──
+    m_intel = get_market_intelligence()
+    current_session = MarketIntelligence.get_current_session()
+    session_data = m_intel.get_session_summary().get(current_session, {})
+    s_wr = session_data.get("win_rate", 0)
+    s_trades = session_data.get("trades", 0)
+    s_cl = session_data.get("consecutive_losses", 0)
+    session_str = f"{current_session.upper()} WR:{s_wr:.0%}"
+    if s_trades >= 5:
+        session_str += f" ({s_trades}t)"
+    if s_cl >= 3:
+        session_str += f" [red]CL:{s_cl}[/red]"
+    grid.add_row("[dim]Sesión[/dim]", f"[cyan]{session_str}[/cyan]")
+
     grid.add_row("[dim]Umbral zona[/dim]",     f"[cyan]{learner.get_threshold('min_zone_strength'):.2f}[/cyan]")
     grid.add_row("[dim]Min. score[/dim]",      f"[cyan]{learner.get_min_score():.2f}[/cyan]")
+
+    # ── Best hours from MI ──
+    best_hours = m_intel.get_best_hours(3)
+    if best_hours:
+        hours_str = " | ".join(
+            f"{h['hour']}({h['win_rate']:.0%})" for h in best_hours
+        )
+        grid.add_row("[dim]Mejores horas[/dim]", f"[green]{hours_str}[/green]")
 
     if state.get("last_diagnosis"):
         grid.add_row("", "")
@@ -487,6 +529,7 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
     evaluator = TradeEvaluator()
     pre_eval  = PreTradeEvaluator()
     watchlist = get_zone_watchlist()
+    m_intel   = get_market_intelligence()
 
     log("Conectando a Exnova PRACTICE...", "INFO")
     state["status"] = "CONECTANDO"
@@ -583,6 +626,17 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                     if df_q is not None and len(df_q) >= 2:
                         price = float(df_q.iloc[-2]["close"])   # última vela cerrada
                         watchlist.update_price(asset, price)
+                        
+                        # ── VALIDACIÓN DINÁMICA DE ZONAS (v5.2) ──────────────────
+                        # Detectar rupturas de estructura
+                        if watchlist.detect_zone_breakout(asset, price):
+                            log(f"{asset}: ruptura detectada — zonas invalidadas", "ZONE")
+                        
+                        # Filtrar zonas obsoletas o rotas
+                        valid_zones = watchlist.filter_valid_zones(asset, price)
+                        if len(valid_zones) < watchlist.get_zone_count(asset):
+                            removed = watchlist.get_zone_count(asset) - len(valid_zones)
+                            log(f"{asset}: {removed} zonas removidas (obsoletas/rotas)", "ZONE")
                 except Exception:
                     pass
 
@@ -692,6 +746,29 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                             log(f"Pre-eval: {reason}", "LEARN")
 
                         if pre_decision.should_enter:
+                            # ── Market Intelligence validation ──
+                            mi_skip, mi_reason = m_intel.should_skip_trade(
+                                asset=asset, confidence=confidence,
+                                direction=signal.get("signal", "CALL"),
+                                expiration_sec=signal.get("expiration", 60)
+                            )
+                            if mi_skip:
+                                log(f"MI: {mi_reason}", "WAIT")
+                                pending = state["pending_entries"].get(asset, [])
+                                pending.append({
+                                    "signal": signal,
+                                    "reason": f"MI: {mi_reason}",
+                                    "timestamp": now,
+                                    "score": pre_decision.new_setup_score,
+                                })
+                                state["pending_entries"][asset] = pending[-3:]
+                                continue
+
+                            # ── Trap warnings ──
+                            trap_warnings = m_intel.get_trap_warnings(asset)
+                            for tw in trap_warnings[:1]:
+                                log(f"⚠ {tw}", "WARN")
+
                             amount = rm.calculate_position_size(confidence=confidence)
                             if amount > 0:
                                 log(
@@ -707,14 +784,15 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                                 log("Una operación por ciclo — evaluando antes de continuar.", "LEARN")
                         else:
                             pending = state["pending_entries"].get(asset, [])
+                            wait_reason = pre_decision.suggestion or " | ".join(pre_decision.reasoning[-2:])
                             pending.append({
                                 "signal": signal,
-                                "reason": pre_decision.wait_reason,
+                                "reason": wait_reason,
                                 "timestamp": now,
                                 "score": pre_decision.new_setup_score,
                             })
                             state["pending_entries"][asset] = pending[-3:]
-                            log(f"Pre-eval: ESPERAR — {pre_decision.wait_reason[:70]}", "WAIT")
+                            log(f"Pre-eval: ESPERAR — {wait_reason[:70]}", "WAIT")
 
                 elif action == "WAIT":
                     reason = signal.get("reason", "")
@@ -726,11 +804,11 @@ def bot_loop(market_data: MarketDataHandler, rm, engine: IntelligentEngine):
                 else:
                     log(f"{asset} | Score {score:.0f} | {signal.get('reason','')[:70]}", "WAIT")
 
-            # Sleep adaptativo: monitoreo apretado cuando hay pares en zona
+            # Sleep adaptativo: monitoreo más frecuente
             if at_zone_count > 0:
-                time.sleep(3)   # En zona — revisar cada 3s (cada ~3 velas M1)
+                time.sleep(2)   # En zona — revisar cada 2s
             else:
-                time.sleep(6)   # Aproximándose — revisión normal
+                time.sleep(4)   # Aproximándose — revisión cada 4s
 
         except KeyboardInterrupt:
             state["running"] = False
@@ -754,9 +832,10 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
     context    = signal.get("context", {})
     conditions = signal.get("conditions", {})
     zone_obj   = signal.get("zone_object")
+    m_intel    = get_market_intelligence()
 
     action_str = "call" if direction == "CALL" else "put"
-    duration   = max(1, min(5, expiration // 60))
+    duration   = max(3, min(5, expiration // 60))
 
     exp_min   = signal.get("expiration_minutes", expiration // 60)
     exp_label = signal.get("expiration_label", "NORMAL")
@@ -777,23 +856,34 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
             result, pnl = "DRAW", 0.0
             try:
                 result_data = market_data.api.check_win_v4(order_id)
-                if result_data is not None:
-                    profit = float(result_data)
-                    if profit > 0:
+                # Reintentar si no hay respuesta
+                if result_data is None or len(result_data) != 2:
+                    log("Reintentando verificar resultado...", "WARN")
+                    time.sleep(15)
+                    result_data = market_data.api.check_win_v4(order_id)
+                
+                if result_data is not None and len(result_data) == 2:
+                    win_status, profit = result_data
+                    profit = float(profit) if profit is not None else 0.0
+                    
+                    if win_status == "win" or profit > 0:
                         pnl, result = profit, "WIN"
                         log(f"WIN +${profit:.2f} | {asset} {direction}", "WIN")
-                    elif profit < 0:
-                        pnl, result = -amount, "LOSS"
-                        log(f"LOSS -${amount:.2f} | {asset} {direction}", "LOSS")
-                    else:
+                    elif win_status == "loose" or profit < 0:
+                        pnl, result = profit, "LOSS"
+                        log(f"LOSS ${profit:.2f} | {asset} {direction}", "LOSS")
+                    elif win_status == "equal" or profit == 0:
                         pnl, result = 0.0, "DRAW"
                         log(f"EMPATE | {asset} {direction}", "WARN")
+                    else:
+                        pnl, result = 0.0, "DRAW"
+                        log(f"Resultado desconocido: {win_status} | {asset} {direction}", "WARN")
                 else:
-                    pnl, result = -amount * 0.5, "LOSS"
-                    log("Sin confirmación de resultado, asumiendo LOSS", "WARN")
+                    pnl, result = -amount, "LOSS"
+                    log("Sin confirmación — asumiendo pérdida total", "WARN")
             except Exception as e:
                 log(f"Error verificando resultado: {e}", "WARN")
-                pnl, result = 0.0, "DRAW"
+                pnl, result = -amount, "LOSS"
 
             record_trade(asset, direction, amount, confidence, result, pnl, pattern, zone_str)
             rm.update_balance(state["balance"], {"profit": pnl})
@@ -819,6 +909,25 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
             learner.learn_from_trade(conditions, result, diagnosis)
             state["last_diagnosis"] = evaluator.format_for_display(diagnosis)
 
+            # ── Market Intelligence 24/7 ──
+            cascade_obj = signal.get("cascade", {})
+            trap_type = ""
+            if result == "LOSS":
+                pc = diagnosis.get("primary_cause", "") if isinstance(diagnosis, dict) else ""
+                if pc == "no_rejection_wick":      trap_type = "fake_breakout"
+                elif pc == "premature_entry":      trap_type = "premature_timing"
+                elif pc == "counter_trend":        trap_type = "counter_trend_trap"
+                elif pc == "bad_market_phase":     trap_type = "low_volatility_reversal"
+                elif pc == "zone_too_weak":        trap_type = "weak_zone_failure"
+                elif pc == "liquidity_trap":       trap_type = "liquidity_trap"
+            m_intel.record_trade(
+                asset=asset, direction=direction, won=(result == "WIN"),
+                expiration_sec=signal.get("expiration", 60),
+                confidence=confidence,
+                volatility=context.get("momentum", {}).get("volatility", 0.0),
+                pnl=pnl, trap_type=trap_type
+            )
+
             # ── Guardar para evaluación pre-trade del siguiente ciclo ─────────
             state["last_trade_result"]    = result
             state["last_trade_record"]    = trade_record
@@ -838,7 +947,7 @@ def execute_trade(market_data, rm, signal, amount, learner, memory, evaluator):
                 zone_level=zone_level, zone_type=zone_type,
                 zone_strength=zone_str_v, zone_touches=zone_touch,
                 pattern=pattern,
-                rsi_value=context.get("rsi", 50.0),
+                rsi_value=context.get("momentum", {}).get("rsi_m1", 50.0),
                 macd_signal=context.get("macd_signal", ""),
                 cascade=cascade_obj if isinstance(cascade_obj, dict) else {},
                 ai_score=signal.get("ai_score", 0.0),
@@ -894,16 +1003,20 @@ def main():
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
 
-    console.clear()
-    console.print(Panel.fit(
-        "[bold cyan]EXNOVA ULTRA-SMART BOT v5.0 — CASCADA H1→M15→M5→M1[/bold cyan]\n"
-        "[dim]Cascada de tendencia · Una op/ciclo · Evaluación obligatoria · Liquidez evitada[/dim]",
-        border_style="cyan"
-    ))
+    # Detectar headless (sin TTY) — Docker / EasyPanel
+    headless = not sys.stdout.isatty()
+
+    if not headless:
+        console.clear()
+        console.print(Panel.fit(
+            "[bold cyan]EXNOVA ULTRA-SMART BOT v5.0 — CASCADA H1→M15→M5→M1[/bold cyan]\n"
+            "[dim]Cascada de tendencia · Una op/ciclo · Evaluación obligatoria · Liquidez evitada[/dim]",
+            border_style="cyan"
+        ))
 
     risk_config = RiskConfig(
-        max_drawdown_daily=0.10,
-        max_trades_per_hour=6,
+        max_drawdown_daily=0.15,
+        max_trades_per_hour=8,
         cooldown_after_loss_seconds=COOLDOWN_AFTER_LOSS,
         min_confidence_threshold=MIN_CONFIDENCE,
         stop_after_consecutive_losses=MAX_CONSEC_LOSSES,
@@ -919,13 +1032,23 @@ def main():
     )
     bot_thread.start()
 
-    layout = build_layout()
-    with Live(layout, console=console, refresh_per_second=2, screen=True):
+    if headless:
+        # Modo headless (Docker): solo esperar sin UI
+        log("Modo headless — sin dashboard visual", "INFO")
+        log(f"Assets: {ASSETS} | Balance: ${state['balance']:.2f} | Confianza min: {MIN_CONFIDENCE}", "INFO")
         while state["running"] or state["status"] not in ("DETENIDO", "ERROR"):
+            if state["cycle"] % 30 == 0 and state["cycle"] > 0:
+                log(f"Estado: {state['status']} | Trades: {state['wins']+state['losses']} "
+                    f"W:{state['wins']} L:{state['losses']} PnL:${state['total_pnl']:.2f}", "INFO")
+            time.sleep(2)
+    else:
+        layout = build_layout()
+        with Live(layout, console=console, refresh_per_second=2, screen=True):
+            while state["running"] or state["status"] not in ("DETENIDO", "ERROR"):
+                update_layout(layout)
+                time.sleep(0.5)
             update_layout(layout)
-            time.sleep(0.5)
-        update_layout(layout)
-        time.sleep(2)
+            time.sleep(2)
 
     total = state["wins"] + state["losses"]
     wr = (state["wins"] / total * 100) if total > 0 else 0
@@ -943,4 +1066,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    print("Usá 'python console_setup.py' para arrancar el bot con configuración interactiva.")
+    print("Ejecutando console_setup.py...")
+    import console_setup
+    console_setup.run_setup()

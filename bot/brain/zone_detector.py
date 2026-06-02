@@ -169,16 +169,20 @@ class ZoneDetector:
         closes = df["close"].values
         n = len(df)
 
+        lookahead = 5
         for i in range(1, n - 3):
+            end = min(i + lookahead, n)
+            if end - i < 2:
+                continue
             if zone_type == "support":
                 if abs(lows[i] - level) <= tol:
-                    max_after = max(highs[i:i + 5]) if i + 5 < n else highs[i]
+                    max_after = float(np.max(highs[i:end]))
                     reaction = (max_after - lows[i]) / level * 10000
                     if reaction > 0:
                         reactions.append(reaction)
             else:
                 if abs(highs[i] - level) <= tol:
-                    min_after = min(lows[i:i + 5]) if i + 5 < n else lows[i]
+                    min_after = float(np.min(lows[i:end]))
                     reaction = (highs[i] - min_after) / level * 10000
                     if reaction > 0:
                         reactions.append(reaction)
@@ -197,17 +201,16 @@ class ZoneDetector:
         n = len(df)
 
         for i in range(1, n - 3):
+            look_idx = min(i + 2, n - 1)
             if zone_type == "support":
                 if abs(lows[i] - level) <= tol:
-                    close_after = closes[i + 2] if i + 2 < n else closes[i]
-                    if close_after > level:
+                    if closes[look_idx] > level:
                         holds += 1
                     else:
                         breaks += 1
             else:
                 if abs(highs[i] - level) <= tol:
-                    close_after = closes[i + 2] if i + 2 < n else closes[i]
-                    if close_after < level:
+                    if closes[look_idx] < level:
                         holds += 1
                     else:
                         breaks += 1
